@@ -188,3 +188,7 @@ table.t tfoot td { font-weight: 650; }
 .section-link { float: right; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--accent); cursor: pointer; }
 textarea.lines { min-height: 120px; font-size: 14px; }
 .ver { text-align: center; color: var(--text-2); font-size: 12px; margin: 20px 0 6px; }
+
+.row.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+.segrow { border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px 10px; margin-top: 10px; }
+.segrow input.sn { margin-top: 8px; }
