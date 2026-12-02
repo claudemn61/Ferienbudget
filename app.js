@@ -133,12 +133,15 @@ function tripStats(t) {
   }
   let legacy = false;
   if (!es.some(e => e.type === 'ausgabe') && t.legacyTotal > 0) { paid = t.legacyTotal; legacy = true; }
-  const cost = paid + planned;
+  /* Netto wie in der Vorlage: erhaltene Eingänge (Gutschriften, Anteile Mitreisender) werden abgezogen,
+     erwartete (geplante) Eingänge noch nicht. Der Vorlage-Gesamtbetrag ist bereits netto. */
+  const net = legacy ? paid : paid - inc;
+  const cost = net + planned;
   const days = t.start && t.end ? Math.max(daysBetween(t.start, t.end), 0) : 0;
   const p = t.persons || 0;
   const perPers = p ? cost / p : 0;
   const perDay = p && days ? perPers / days : 0;
-  return { paid, planned, inc, incPlanned, cost, days, persons: p, perPers, perDay, perWeek: perDay * 7, legacy, count: es.length, saldo: inc - paid };
+  return { paid, planned, inc, incPlanned, cost, net, days, persons: p, perPers, perDay, perWeek: perDay * 7, legacy, count: es.length, saldo: inc - paid };
 }
 
 function tripPhase(t) {
@@ -174,7 +177,7 @@ function segStats(t) {
   for (const e of es) {
     const x = list.find(s => s.id === e.segId) || none;
     x.count++;
-    if (e.type === 'eingang') { x.inc += e.chf; continue; }
+    if (e.type === 'eingang') { x.inc += e.chf; if (e.status !== 'geplant') { x.cost -= e.chf; x.paid -= e.chf; } continue; }
     x.cost += e.chf; if (e.status === 'geplant') x.planned += e.chf; else x.paid += e.chf;
   }
   if (none.count && list.length) list.push(none);
@@ -230,8 +233,8 @@ const kpi = (k, v, cls = '') => `<div class="kpi"><div class="k">${k}</div><div 
 
 function budgetBar(t, st) {
   if (!t.budget) return '';
-  const b = t.budget, pp = Math.min(st.paid / b, 1) * 100;
-  const pl = Math.max(Math.min((st.paid + st.planned) / b, 1) * 100 - pp, 0);
+  const b = t.budget, pp = Math.min(Math.max(st.net, 0) / b, 1) * 100;
+  const pl = Math.max(Math.min(st.cost / b, 1) * 100 - pp, 0);
   const over = st.cost > b;
   return `<div class="bar${over ? ' over' : ''}" role="img" aria-label="Budget"><i class="paid" style="width:${pp}%"></i><i class="plan" style="width:${pl}%"></i></div>
     <div class="row-flex small"><span>${chf(st.cost, false)} von ${chf(b, false)} (${Math.round(st.cost / b * 100)} %)</span>
@@ -303,15 +306,15 @@ function vbars(data) {
 }
 
 function lineChart(es) {
-  const ex = es.filter(e => e.type === 'ausgabe').sort((a, b) => a.date.localeCompare(b.date));
-  if (ex.length < 2) return '';
+  const ex = es.filter(e => e.type === 'ausgabe' || e.status !== 'geplant').sort((a, b) => a.date.localeCompare(b.date));
+  if (ex.length < 2 || !ex.some(e => e.type === 'ausgabe')) return '';
   const d0 = ex[0].date, d1 = ex[ex.length - 1].date;
   const span = Math.max(daysBetween(d0, d1), 1);
   const W = 340, H = 170, L = 44, R = 10, T = 12, B = 22;
-  let cum = 0; const pts = ex.map(e => { cum += e.chf; return { d: e.date, v: cum }; });
-  const max = cum;
+  let cum = 0; const pts = ex.map(e => { cum += e.type === 'eingang' ? -e.chf : e.chf; return { d: e.date, v: cum }; });
+  const max = Math.max(...pts.map(p => p.v), 1);
   const X = d => L + daysBetween(d0, d) / span * (W - L - R);
-  const Y = v => T + (1 - v / max) * (H - T - B);
+  const Y = v => T + (1 - Math.max(v, 0) / max) * (H - T - B);
   const td = today();
   const solid = pts.filter(p => p.d <= td), fut = pts.filter(p => p.d > td);
   const path = a => a.map((p, i) => `${i ? 'L' : 'M'}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
@@ -326,7 +329,7 @@ function lineChart(es) {
   const last = pts[pts.length - 1];
   g += `<circle cx="${X(last.d)}" cy="${Y(last.v)}" r="4" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/>`;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kumulierte Ausgaben">${g}</svg>
-    <p class="muted small">Kumulierte Ausgaben, gestrichelt = noch geplant.</p>`;
+    <p class="muted small">Kumulierte Kosten netto (Ausgaben minus erhaltene Eingänge), gestrichelt = noch geplant.</p>`;
 }
 
 /* =========================================================
@@ -463,7 +466,7 @@ function statsTotal() {
   h += `<h2>Zusammenfassung</h2><div class="card tight scroll-x"><table class="t"><thead><tr>${cols.map(([k, l]) => `<th data-act="sort" data-key="${k}">${l}${ST.sort === k ? (ST.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>
     ${rows.map(r => `<tr><td>${esc(r.t.name)}</td><td>${fmtDate(r.t.start)}</td><td>${r.days}</td><td>${r.persons}</td><td>${nf0.format(r.cost)}</td><td>${nf0.format(r.perWeek)}</td><td>${nf0.format(r.perDay)}</td><td>${nf0.format(r.perPers)}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td>Total</td><td></td><td>${rows.reduce((a, r) => a + r.days, 0)}</td><td></td><td>${nf0.format(tot)}</td><td></td><td></td><td></td></tr></tfoot></table></div>
-    <p class="muted small">Beträge in CHF. Kosten = bezahlte + geplante Ausgaben; Eingänge werden nicht abgezogen.</p>`;
+    <p class="muted small">Beträge in CHF. Kosten netto = bezahlte + geplante Ausgaben minus erhaltene Eingänge (Gutschriften, Anteile Mitreisender). Erwartete Eingänge werden erst abgezogen, wenn sie eingegangen sind.</p>`;
   return h;
 }
 
