@@ -167,5 +167,19 @@ const SEED_TRIPS=[
   "end": "2016-01-02",
   "persons": 4,
   "legacyTotal": 2741
+ },
+ {
+  "name": "Malediven 27",
+  "start": "2027-11-22",
+  "end": "2027-12-04",
+  "persons": 7,
+  "legacyTotal": 0
+ },
+ {
+  "name": "Weltreise 27",
+  "start": "2027-02-01",
+  "end": "2027-05-31",
+  "persons": 2,
+  "legacyTotal": 4661
  }
 ];

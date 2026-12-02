@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '0.9.1';
+const VERSION = '0.9.2';
 const CACHE = 'ferienbudget-v' + VERSION;
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './seed.js',
