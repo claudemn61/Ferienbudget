@@ -133,12 +133,13 @@ function tripStats(t) {
   }
   let legacy = false;
   if (!es.some(e => e.type === 'ausgabe') && t.legacyTotal > 0) { paid = t.legacyTotal; legacy = true; }
-  const cost = paid + planned;
+  const paidNet = paid - inc; // Eingänge (Anteile, Rückzahlungen) senken die Kosten wie in der Vorlage
+  const cost = paidNet + planned;
   const days = t.start && t.end ? Math.max(daysBetween(t.start, t.end), 0) : 0;
   const p = t.persons || 0;
   const perPers = p ? cost / p : 0;
   const perDay = p && days ? perPers / days : 0;
-  return { paid, planned, inc, incPlanned, cost, days, persons: p, perPers, perDay, perWeek: perDay * 7, legacy, count: es.length, saldo: inc - paid };
+  return { paid, paidNet, planned, inc, incPlanned, cost, days, persons: p, perPers, perDay, perWeek: perDay * 7, legacy, count: es.length, saldo: inc - paid };
 }
 
 function tripPhase(t) {
@@ -174,7 +175,7 @@ function segStats(t) {
   for (const e of es) {
     const x = list.find(s => s.id === e.segId) || none;
     x.count++;
-    if (e.type === 'eingang') { x.inc += e.chf; continue; }
+    if (e.type === 'eingang') { if (e.status !== 'geplant') { x.inc += e.chf; x.cost -= e.chf; x.paid -= e.chf; } continue; }
     x.cost += e.chf; if (e.status === 'geplant') x.planned += e.chf; else x.paid += e.chf;
   }
   if (none.count && list.length) list.push(none);
@@ -230,8 +231,8 @@ const kpi = (k, v, cls = '') => `<div class="kpi"><div class="k">${k}</div><div 
 
 function budgetBar(t, st) {
   if (!t.budget) return '';
-  const b = t.budget, pp = Math.min(st.paid / b, 1) * 100;
-  const pl = Math.max(Math.min((st.paid + st.planned) / b, 1) * 100 - pp, 0);
+  const b = t.budget, pp = Math.min(Math.max(st.paidNet, 0) / b, 1) * 100;
+  const pl = Math.max(Math.min(Math.max(st.cost, 0) / b, 1) * 100 - pp, 0);
   const over = st.cost > b;
   return `<div class="bar${over ? ' over' : ''}" role="img" aria-label="Budget"><i class="paid" style="width:${pp}%"></i><i class="plan" style="width:${pl}%"></i></div>
     <div class="row-flex small"><span>${chf(st.cost, false)} von ${chf(b, false)} (${Math.round(st.cost / b * 100)} %)</span>
@@ -417,7 +418,7 @@ function viewDetails() {
     const st = tripStats(t);
     h += `<div class="card"><div class="muted">${fmtDate(t.start)} – ${fmtDate(t.end)} · ${st.days} Tage · ${st.persons} Pers. · Gruppe: ${esc(tripGroup(t))}</div>
       ${budgetBar(t, st)}
-      <div class="kpis">${kpi('Kosten total', chf(st.cost))}${kpi('Bezahlt', chf(st.paid))}${kpi('Noch offen', chf(st.planned))}${kpi('Eingänge', chf(st.inc + st.incPlanned))}</div>
+      <div class="kpis">${kpi('Kosten total', chf(st.cost))}${kpi('Bezahlt', chf(st.paidNet))}${kpi('Noch offen', chf(st.planned))}${kpi('Eingänge', chf(st.inc + st.incPlanned))}</div>
       ${t.notes ? `<p class="muted" style="white-space:pre-wrap;margin-bottom:0">${esc(t.notes)}</p>` : ''}
       <div class="btns"><button class="btn" data-act="new-entry" data-trip="${t.id}">+ Buchung</button><button class="btn sec" data-act="edit-trip" data-id="${t.id}">Reise bearbeiten</button></div></div>`;
     if (st.legacy) h += `<div class="banner">Für diese Reise ist nur der Gesamtbetrag aus der Vorlage hinterlegt. Sobald du Ausgaben erfasst, ersetzen diese den Gesamtbetrag.</div>`;
@@ -428,7 +429,7 @@ function viewDetails() {
   } else {
     const all = S.trips.map(tripStats);
     const sum = k => all.reduce((a, s) => a + s[k], 0);
-    h += `<div class="card"><div class="muted">Alle ${S.trips.length} Reisen</div><div class="kpis">${kpi('Kosten total', chf(sum('cost'), false))}${kpi('Bezahlt', chf(sum('paid'), false))}${kpi('Noch offen', chf(sum('planned'), false))}${kpi('Eingänge', chf(sum('inc') + sum('incPlanned'), false))}</div></div>`;
+    h += `<div class="card"><div class="muted">Alle ${S.trips.length} Reisen</div><div class="kpis">${kpi('Kosten total', chf(sum('cost'), false))}${kpi('Bezahlt', chf(sum('paidNet'), false))}${kpi('Noch offen', chf(sum('planned'), false))}${kpi('Eingänge', chf(sum('inc') + sum('incPlanned'), false))}</div></div>`;
   }
   h += `<div class="seg" style="margin:0 0 10px">${[['', 'Alle'], ['geplant', 'Geplant'], ['bezahlt', 'Erfolgt']].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <div class="filters">
@@ -463,7 +464,7 @@ function statsTotal() {
   h += `<h2>Zusammenfassung</h2><div class="card tight scroll-x"><table class="t"><thead><tr>${cols.map(([k, l]) => `<th data-act="sort" data-key="${k}">${l}${ST.sort === k ? (ST.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>
     ${rows.map(r => `<tr><td>${esc(r.t.name)}</td><td>${fmtDate(r.t.start)}</td><td>${r.days}</td><td>${r.persons}</td><td>${nf0.format(r.cost)}</td><td>${nf0.format(r.perWeek)}</td><td>${nf0.format(r.perDay)}</td><td>${nf0.format(r.perPers)}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td>Total</td><td></td><td>${rows.reduce((a, r) => a + r.days, 0)}</td><td></td><td>${nf0.format(tot)}</td><td></td><td></td><td></td></tr></tfoot></table></div>
-    <p class="muted small">Beträge in CHF. Kosten = bezahlte + geplante Ausgaben; Eingänge werden nicht abgezogen.</p>`;
+    <p class="muted small">Beträge in CHF. Kosten = bezahlte + geplante Ausgaben abzüglich bezahlter Eingänge (Anteile, Rückzahlungen), wie in der Tabellenvorlage.</p>`;
   return h;
 }
 
@@ -800,7 +801,41 @@ function applySeedEntries() {
     if (e && e.status === p.from.status && e.date === p.from.date) Object.assign(e, p.set);
     done.push(p.key); n++;
   }
+  n += applySeedDetail();
   if (n) save();
+  return n;
+}
+/* Einzelbuchungen aller Tabellenblätter: je Reise einmal, nur wenn die Reise noch keine Buchungen hat */
+function applySeedDetail() {
+  if (typeof SEED_DETAIL === 'undefined') return 0;
+  const done = S.settings.seededKeys || (S.settings.seededKeys = []);
+  let n = 0;
+  for (const [name, d] of Object.entries(SEED_DETAIL)) {
+    const key = 'detail:' + name;
+    if (done.includes(key)) continue;
+    const t = S.trips.find(x => x.name === name);
+    if (!t) continue;
+    done.push(key);
+    if (S.entries.some(e => e.tripId === t.id)) continue;
+    const segIds = {};
+    if (d.segs && d.segs.length) {
+      t.segments = t.segments || [];
+      for (const nm of d.segs) {
+        let sg = t.segments.find(x => x.name === nm);
+        if (!sg) { sg = { id: uid(), name: nm, start: '', end: '' }; t.segments.push(sg); }
+        segIds[nm] = sg.id;
+      }
+    }
+    for (const r of d.rows) {
+      const [ty, st, date, text, cat, method, chfv, cur, fx, seg, note] = r;
+      if (cat && !S.settings.categories.includes(cat)) S.settings.categories.push(cat);
+      if (method && !S.settings.methods.includes(method)) S.settings.methods.push(method);
+      if (cur && cur !== 'CHF' && !S.settings.currencies.includes(cur)) S.settings.currencies.push(cur);
+      S.entries.push({ id: uid(), tripId: t.id, segId: segIds[seg] || '', type: ty === 'e' ? 'eingang' : 'ausgabe', status: st === 'g' ? 'geplant' : 'bezahlt', date, text, cat: cat || '', cur: cur || 'CHF', fx: fx || 0, rate: fx ? Math.round(chfv / fx * 1e6) / 1e6 : 0, chf: chfv, method: method || '', party: '', note: note || '' });
+      n++;
+    }
+    if (d.notes) t.notes = t.notes ? t.notes + '\n' + d.notes.replace(/ \| /g, '\n') : d.notes.replace(/ \| /g, '\n');
+  }
   return n;
 }
 function addTrips(list) {
@@ -920,7 +955,7 @@ async function init() {
   $('#appver').textContent = 'v' + APP_VERSION;
   navigator.storage?.persist?.().catch(() => {});
   render();
-  if (seeded) toast(`${seeded} Buchungen zu «Malediven 27» ergänzt`);
+  if (seeded) toast(`${seeded} Buchungen aus der Vorlage ergänzt`);
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').then(reg => {
       reg.addEventListener('updatefound', () => {
