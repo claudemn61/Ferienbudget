@@ -512,6 +512,12 @@ function viewSettings() {
    ========================================================= */
 const routes = { home: viewHome, trips: viewTrips, trip: viewTrip, entries: viewEntries, due: viewDue, stats: viewStats, settings: viewSettings };
 let lastHash = null;
+/* Navigation ersetzt den Verlauf statt neue Einträge anzulegen: so gibt es nichts, wohin die iOS-Wischgeste vom Rand wechseln könnte. */
+const nav = h => location.replace(h);
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('a[href^="#/"]');
+  if (a) { ev.preventDefault(); nav(a.getAttribute('href')); }
+}, true);
 
 function render() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -623,7 +629,7 @@ function openTrip(id) {
       if (g('end') < g('start')) { toast('Das Ende liegt vor dem Beginn'); return; }
       const rec = { id: old?.id || uid(), name: g('name').trim(), start: g('start'), end: g('end'), persons: Math.max(parseInt(g('persons'), 10) || 1, 1), budget: num(g('budget')) || 0, notes: g('notes').trim(), legacyTotal: f.elements.legacy ? (num(g('legacy')) || 0) : (old?.legacyTotal || 0) };
       if (old) Object.assign(old, rec); else S.trips.push(rec);
-      save(); closeSheet(); if (!old) location.hash = '#/trip/' + rec.id; else render(); toast('Gespeichert');
+      save(); closeSheet(); if (!old) nav('#/trip/' + rec.id); else render(); toast('Gespeichert');
     });
     $('input[name=name]', f).focus();
   });
@@ -756,7 +762,7 @@ function makeICS() {
    Events
    ========================================================= */
 const actions = {
-  go: el => { location.hash = el.dataset.href; },
+  go: el => { nav(el.dataset.href); },
   close: () => closeSheet(),
   'new-entry': el => openEntry(null, { ...(el.dataset.trip ? { tripId: el.dataset.trip } : {}), ...(el.dataset.planned ? { status: 'geplant', date: addDays(today(), 7) } : {}) }),
   'edit-entry': el => openEntry(el.dataset.id),
@@ -767,7 +773,7 @@ const actions = {
   'edit-trip': el => openTrip(el.dataset.id),
   'del-trip': el => {
     const n = tripEntries(el.dataset.id).length;
-    if (confirm(`Reise${n ? ` und ${n} Buchungen` : ''} löschen?`)) { S.trips = S.trips.filter(t => t.id !== el.dataset.id); S.entries = S.entries.filter(e => e.tripId !== el.dataset.id); save(); closeSheet(); location.hash = '#/trips'; render(); toast('Gelöscht'); }
+    if (confirm(`Reise${n ? ` und ${n} Buchungen` : ''} löschen?`)) { S.trips = S.trips.filter(t => t.id !== el.dataset.id); S.entries = S.entries.filter(e => e.tripId !== el.dataset.id); save(); closeSheet(); nav('#/trips'); render(); toast('Gelöscht'); }
   },
   sort: el => { const k = el.dataset.key; if (ST.sort === k) ST.dir *= -1; else { ST.sort = k; ST.dir = k === 'name' || k === 'start' ? 1 : -1; } render(); },
   more: () => { F.limit += 100; $('#elist').innerHTML = entriesListHTML(); },
@@ -778,7 +784,7 @@ const actions = {
   wipe: async () => {
     if (!confirm('Wirklich ALLE Reisen und Buchungen löschen?')) return;
     if (!confirm('Das kann nicht rückgängig gemacht werden. Backup erstellt?')) return;
-    S = defaults(); save(); applyTheme(); location.hash = '#/home'; render(); toast('Alle Daten gelöscht');
+    S = defaults(); save(); applyTheme(); nav('#/home'); render(); toast('Alle Daten gelöscht');
   }
 };
 
@@ -806,8 +812,8 @@ document.addEventListener('change', ev => {
 });
 
 $('#fab').onclick = () => openEntry(null);
-$('#gear').onclick = () => { location.hash = '#/settings'; };
-$('#back').onclick = e => { location.hash = e.currentTarget.dataset.href || '#/home'; };
+$('#gear').onclick = () => { nav('#/settings'); };
+$('#back').onclick = e => { nav(e.currentTarget.dataset.href || '#/home'); };
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateBadge(); });
