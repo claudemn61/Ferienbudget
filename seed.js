@@ -183,3 +183,176 @@ const SEED_TRIPS=[
   "legacyTotal": 4661
  }
 ];
+
+/* Buchungen aus «Malediven 27-Tabelle 1.csv» (Rechnung-Spalte), einmalig ergänzt */
+const SEED_ENTRIES = [
+ {
+  "key": "mv27-01",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "bezahlt",
+  "date": "2026-11-01",
+  "text": "Anzahlung Andrina",
+  "chf": 1200,
+  "party": "Andrina",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": ""
+ },
+ {
+  "key": "mv27-02",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "bezahlt",
+  "date": "2026-11-06",
+  "text": "Anzahlung Nijo",
+  "chf": 1200,
+  "party": "Nijo",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": ""
+ },
+ {
+  "key": "mv27-03",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "bezahlt",
+  "date": "2026-11-06",
+  "text": "Anzahlung Nicola",
+  "chf": 1200,
+  "party": "Nicola",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": ""
+ },
+ {
+  "key": "mv27-04",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "bezahlt",
+  "date": "2026-11-02",
+  "text": "Anzahlung Claris",
+  "chf": 1200,
+  "party": "Claris",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": ""
+ },
+ {
+  "key": "mv27-05",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "bezahlt",
+  "date": "2026-11-09",
+  "text": "Anzahlung Alena",
+  "chf": 1200,
+  "party": "Alena",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": "Datum in Tabelle leer; Datum der Hotel-Anzahlung (9.11.2026) eingesetzt"
+ },
+ {
+  "key": "mv27-06",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "bezahlt",
+  "date": "2026-11-09",
+  "text": "Anzahlung Claude, Bea",
+  "chf": 2400,
+  "party": "Claude, Bea",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": "Datum in Tabelle leer; Datum der Hotel-Anzahlung (9.11.2026) eingesetzt"
+ },
+ {
+  "key": "mv27-07",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "bezahlt",
+  "date": "2026-11-06",
+  "text": "Restzahlung Hotel Nijo",
+  "chf": 1765,
+  "party": "Nijo",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": ""
+ },
+ {
+  "key": "mv27-08",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "geplant",
+  "date": "2027-11-22",
+  "text": "Restzahlung Hotel Andrina",
+  "chf": 1765,
+  "party": "Andrina",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": "Fälligkeit in Tabelle offen; Reisebeginn als Platzhalter"
+ },
+ {
+  "key": "mv27-09",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "geplant",
+  "date": "2027-11-22",
+  "text": "Restzahlung Hotel Claris",
+  "chf": 1765,
+  "party": "Claris",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": "Fälligkeit in Tabelle offen; Reisebeginn als Platzhalter"
+ },
+ {
+  "key": "mv27-10",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "geplant",
+  "date": "2027-11-22",
+  "text": "Restzahlung Hotel Nicola",
+  "chf": 1765,
+  "party": "Nicola",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": "Fälligkeit in Tabelle offen; Reisebeginn als Platzhalter"
+ },
+ {
+  "key": "mv27-11",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "geplant",
+  "date": "2027-11-22",
+  "text": "Restzahlung Hotel Alena",
+  "chf": 1765,
+  "party": "Alena",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": "Fälligkeit in Tabelle offen; Reisebeginn als Platzhalter"
+ },
+ {
+  "key": "mv27-12",
+  "trip": "Malediven 27",
+  "type": "eingang",
+  "status": "geplant",
+  "date": "2027-11-22",
+  "text": "Restzahlung Hotel Claude, Bea",
+  "chf": 3530,
+  "party": "Claude, Bea",
+  "cat": "",
+  "method": "Rechnung / Überweisung",
+  "note": "Fälligkeit in Tabelle offen; Reisebeginn als Platzhalter"
+ },
+ {
+  "key": "mv27-13",
+  "trip": "Malediven 27",
+  "type": "ausgabe",
+  "status": "bezahlt",
+  "date": "2026-11-09",
+  "text": "Anzahlung Hotel",
+  "chf": 8400,
+  "party": "",
+  "cat": "Unterkunft",
+  "method": "Rechnung / Überweisung",
+  "note": ""
+ }
+];

@@ -694,6 +694,20 @@ async function exportTripsCSV() {
   const rows = sortedTrips().map(t => { const s = tripStats(t); return [t.name, (t.start || '').slice(0, 4), fmtDate(t.start), fmtDate(t.end), s.days + 'T', s.persons, Math.round(s.cost), Math.round(s.perWeek), Math.round(s.perDay), Math.round(s.perPers)]; });
   await saveFile(`Ferienbudget-Reisen-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'));
 }
+/* Vorlage-Buchungen einmalig ergänzen (nur wenn die Reise existiert; gelöschte kommen nicht zurück) */
+function applySeedEntries() {
+  const done = S.settings.seededKeys || (S.settings.seededKeys = []);
+  let n = 0;
+  for (const s of SEED_ENTRIES) {
+    if (done.includes(s.key)) continue;
+    const t = S.trips.find(x => x.name === s.trip);
+    if (!t) continue;
+    S.entries.push({ id: uid(), tripId: t.id, type: s.type, status: s.status, text: s.text, cat: s.cat || '', date: s.date, cur: 'CHF', fx: 0, rate: 0, chf: s.chf, method: s.method || '', party: s.party || '', note: s.note || '' });
+    done.push(s.key); n++;
+  }
+  if (n) save();
+  return n;
+}
 function addTrips(list) {
   let n = 0;
   for (const t of list) {
@@ -701,8 +715,9 @@ function addTrips(list) {
     if (S.trips.some(x => x.name === t.name && x.start === t.start)) continue;
     S.trips.push({ id: uid(), name: t.name, start: t.start, end: t.end, persons: t.persons || 1, budget: 0, notes: '', legacyTotal: t.legacyTotal || 0 }); n++;
   }
+  const m = applySeedEntries();
   save(); render();
-  toast(n ? `${n} Reisen übernommen` : 'Nichts Neues gefunden (Reisen bereits vorhanden)');
+  toast(n || m ? `${n} Reisen und ${m} Buchungen übernommen` : 'Nichts Neues gefunden (bereits vorhanden)');
 }
 function importSummary() {
   pickFile('.csv,text/csv', txt => {
@@ -801,9 +816,11 @@ async function init() {
   await DB.open();
   try { S = migrate(await DB.get('state')); } catch { S = defaults(); }
   applyTheme();
+  const seeded = applySeedEntries();
   $('#appver').textContent = 'v' + APP_VERSION;
   navigator.storage?.persist?.().catch(() => {});
   render();
+  if (seeded) toast(`${seeded} Buchungen zu «Malediven 27» ergänzt`);
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').then(reg => {
       reg.addEventListener('updatefound', () => {
