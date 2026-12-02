@@ -705,6 +705,14 @@ function applySeedEntries() {
     S.entries.push({ id: uid(), tripId: t.id, type: s.type, status: s.status, text: s.text, cat: s.cat || '', date: s.date, cur: 'CHF', fx: 0, rate: 0, chf: s.chf, method: s.method || '', party: s.party || '', note: s.note || '' });
     done.push(s.key); n++;
   }
+  for (const p of SEED_PATCHES) {
+    if (done.includes(p.key)) continue;
+    const t = S.trips.find(x => x.name === p.trip);
+    if (!t) continue;
+    const e = S.entries.find(x => x.tripId === t.id && x.text === p.text && x.type === p.type);
+    if (e && e.status === p.from.status && e.date === p.from.date) Object.assign(e, p.set);
+    done.push(p.key); n++;
+  }
   if (n) save();
   return n;
 }

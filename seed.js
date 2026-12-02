@@ -242,27 +242,27 @@ const SEED_ENTRIES = [
   "key": "mv27-05",
   "trip": "Malediven 27",
   "type": "eingang",
-  "status": "bezahlt",
-  "date": "2026-11-09",
+  "status": "geplant",
+  "date": "2027-11-22",
   "text": "Anzahlung Alena",
   "chf": 1200,
   "party": "Alena",
   "cat": "",
   "method": "Rechnung / Überweisung",
-  "note": "Datum in Tabelle leer; Datum der Hotel-Anzahlung (9.11.2026) eingesetzt"
+  "note": "Datum in Tabelle leer: noch nicht bezahlt; Reisebeginn als Platzhalter-Fälligkeit"
  },
  {
   "key": "mv27-06",
   "trip": "Malediven 27",
   "type": "eingang",
-  "status": "bezahlt",
-  "date": "2026-11-09",
+  "status": "geplant",
+  "date": "2027-11-22",
   "text": "Anzahlung Claude, Bea",
   "chf": 2400,
   "party": "Claude, Bea",
   "cat": "",
   "method": "Rechnung / Überweisung",
-  "note": "Datum in Tabelle leer; Datum der Hotel-Anzahlung (9.11.2026) eingesetzt"
+  "note": "Datum in Tabelle leer: noch nicht bezahlt; Reisebeginn als Platzhalter-Fälligkeit"
  },
  {
   "key": "mv27-07",
@@ -355,4 +355,10 @@ const SEED_ENTRIES = [
   "method": "Rechnung / Überweisung",
   "note": ""
  }
+];
+
+/* Einmalige Korrekturen für bereits übernommene Vorlage-Buchungen */
+const SEED_PATCHES = [
+ { key: 'mv27-05#2', trip: 'Malediven 27', text: 'Anzahlung Alena', type: 'eingang', from: { status: 'bezahlt', date: '2026-11-09' }, set: { status: 'geplant', date: '2027-11-22', note: "Datum in Tabelle leer: noch nicht bezahlt; Reisebeginn als Platzhalter-Fälligkeit" } },
+ { key: 'mv27-06#2', trip: 'Malediven 27', text: 'Anzahlung Claude, Bea', type: 'eingang', from: { status: 'bezahlt', date: '2026-11-09' }, set: { status: 'geplant', date: '2027-11-22', note: "Datum in Tabelle leer: noch nicht bezahlt; Reisebeginn als Platzhalter-Fälligkeit" } }
 ];
