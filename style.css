@@ -44,7 +44,9 @@ body.noscroll { overflow: hidden; }
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
-#top h1 { flex: 1; margin: 0; font-size: 19px; font-weight: 650; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#top h1 { flex: 1; min-width: 0; margin: 0; font-size: 19px; font-weight: 650; display: flex; justify-content: center; align-items: baseline; gap: 6px; }
+#top h1 #title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#appver { font-size: 10px; font-weight: 500; color: var(--text-2); flex: none; }
 .icon-btn { width: 40px; height: 40px; border: 0; background: none; color: var(--accent); font-size: 28px; line-height: 1; cursor: pointer; border-radius: 10px; }
 .icon-btn[hidden] { display: block; visibility: hidden; }
 #gear { font-size: 22px; }

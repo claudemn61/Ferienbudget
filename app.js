@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '0.9.2';
+const APP_VERSION = '0.9.3';
 
 /* =========================================================
    Hilfsfunktionen
@@ -801,6 +801,7 @@ async function init() {
   await DB.open();
   try { S = migrate(await DB.get('state')); } catch { S = defaults(); }
   applyTheme();
+  $('#appver').textContent = 'v' + APP_VERSION;
   navigator.storage?.persist?.().catch(() => {});
   render();
   if ('serviceWorker' in navigator) {
