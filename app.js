@@ -1,0 +1,819 @@
+'use strict';
+const APP_VERSION = '0.9.1';
+
+/* =========================================================
+   Hilfsfunktionen
+   ========================================================= */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const z2 = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${z2(d.getMonth() + 1)}-${z2(d.getDate())}`;
+const today = () => iso(new Date());
+const parseISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parseISO(s); d.setDate(d.getDate() + n); return iso(d); };
+const daysBetween = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 864e5);
+const fmtDate = s => { if (!s) return '–'; const [y, m, d] = s.split('-'); return `${+d}.${+m}.${y}`; };
+const nf2 = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 0 });
+const chf = (n, dec = true) => 'CHF ' + (dec ? nf2 : nf0).format(Math.round((n || 0) * 100) / 100);
+const kfmt = v => v >= 10000 ? Math.round(v / 1000) + 'k' : v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + 'k' : String(Math.round(v));
+const num = s => {
+  const v = parseFloat(String(s ?? '').replace(/['’\s]/g, '').replace(',', '.'));
+  return isFinite(v) ? v : NaN;
+};
+const round2 = n => Math.round(n * 100) / 100;
+
+/* Datum aus «19.7.2017» oder «1.11.26» → ISO */
+function parseDE(s) {
+  const m = String(s || '').trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
+  if (!m) return '';
+  let y = +m[3]; if (y < 100) y += 2000;
+  return `${y}-${z2(+m[2])}-${z2(+m[1])}`;
+}
+/* «CHF\t46'416» / «CHF (1'200.00)» → Zahl */
+function parseMoney(s) {
+  let t = String(s ?? '').replace(/CHF|\s|'|’/g, '');
+  const neg = /^\(.*\)$/.test(t) || t.startsWith('-');
+  t = t.replace(/[()\-]/g, '');
+  const v = parseFloat(t);
+  return isFinite(v) ? (neg ? -v : v) : NaN;
+}
+
+function parseCSV(text) {
+  text = text.replace(/^\uFEFF/, '');
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = first.split(';').length > first.split(',').length ? ';' : ',';
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ''; }
+    else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (c !== '\r') cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+const csvCell = v => { const s = String(v ?? ''); return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+
+/* =========================================================
+   Speicher (IndexedDB, Fallback localStorage)
+   ========================================================= */
+const DB = {
+  db: null, fallback: false,
+  open() {
+    return new Promise(res => {
+      try {
+        const r = indexedDB.open('ferienbudget', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => { this.db = r.result; res(); };
+        r.onerror = () => { this.fallback = true; res(); };
+      } catch { this.fallback = true; res(); }
+    });
+  },
+  get(k) {
+    if (this.fallback) return Promise.resolve(JSON.parse(localStorage.getItem('fb_' + k) || 'null'));
+    return new Promise((res, rej) => {
+      const q = this.db.transaction('kv').objectStore('kv').get(k);
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    });
+  },
+  set(k, v) {
+    if (this.fallback) { localStorage.setItem('fb_' + k, JSON.stringify(v)); return Promise.resolve(); }
+    return new Promise((res, rej) => {
+      const t = this.db.transaction('kv', 'readwrite');
+      t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error);
+    });
+  }
+};
+
+const DEFAULT_CATEGORIES = ['Unterkunft', 'Flug', 'Transfer', 'Verpflegung', 'Aktivitäten', 'Tauchen', 'Mietwagen / Wohnmobil', 'Trinkgelder', 'Gebühren / Visa', 'Versicherung', 'Einkäufe', 'Diverses'];
+const DEFAULT_METHODS = ['Bar / TWINT', 'VISA Debit', 'Kreditkarte Claude', 'Kreditkarte Bea', 'Rechnung / Überweisung'];
+const DEFAULT_CURRENCIES = ['EUR', 'USD', 'GBP', 'CAD', 'AUD', 'NZD', 'EGP', 'OMR', 'MVR', 'IDR', 'PHP', 'THB', 'JPY'];
+
+function defaults() {
+  return {
+    schema: 1,
+    settings: { categories: [...DEFAULT_CATEGORIES], methods: [...DEFAULT_METHODS], currencies: [...DEFAULT_CURRENCIES], rates: {}, lastBackup: null, theme: 'auto' },
+    trips: [], entries: []
+  };
+}
+function migrate(s) {
+  const d = defaults();
+  if (!s || typeof s !== 'object') return d;
+  s.settings = { ...d.settings, ...(s.settings || {}) };
+  s.trips = Array.isArray(s.trips) ? s.trips : [];
+  s.entries = Array.isArray(s.entries) ? s.entries : [];
+  return s;
+}
+
+let S = defaults();
+let saveTimer;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => DB.set('state', S).catch(e => toast('Speichern fehlgeschlagen: ' + e.message)), 120);
+}
+
+/* =========================================================
+   Berechnungen
+   ========================================================= */
+const tripById = id => S.trips.find(t => t.id === id);
+const tripEntries = id => S.entries.filter(e => e.tripId === id);
+
+function tripStats(t) {
+  const es = tripEntries(t.id);
+  let paid = 0, planned = 0, inc = 0, incPlanned = 0;
+  for (const e of es) {
+    if (e.type === 'eingang') { if (e.status === 'geplant') incPlanned += e.chf; else inc += e.chf; }
+    else if (e.status === 'geplant') planned += e.chf; else paid += e.chf;
+  }
+  let legacy = false;
+  if (!es.some(e => e.type === 'ausgabe') && t.legacyTotal > 0) { paid = t.legacyTotal; legacy = true; }
+  const cost = paid + planned;
+  const days = t.start && t.end ? Math.max(daysBetween(t.start, t.end), 0) : 0;
+  const p = t.persons || 0;
+  const perPers = p ? cost / p : 0;
+  const perDay = p && days ? perPers / days : 0;
+  return { paid, planned, inc, incPlanned, cost, days, persons: p, perPers, perDay, perWeek: perDay * 7, legacy, count: es.length, saldo: inc - paid };
+}
+
+function tripPhase(t) {
+  const d = today();
+  if (t.start && d < t.start) return 'upcoming';
+  if (t.end && d > t.end) return 'past';
+  return t.start ? 'live' : 'upcoming';
+}
+function focusTrip() {
+  const live = S.trips.filter(t => tripPhase(t) === 'live');
+  if (live.length) return live[0];
+  const up = S.trips.filter(t => tripPhase(t) === 'upcoming').sort((a, b) => (a.start || '9').localeCompare(b.start || '9'));
+  if (up.length) return up[0];
+  return [...S.trips].sort((a, b) => (b.end || '').localeCompare(a.end || ''))[0] || null;
+}
+const sortedTrips = () => [...S.trips].sort((a, b) => (b.start || '').localeCompare(a.start || ''));
+
+const catColor = c => { const i = S.settings.categories.indexOf(c); return i >= 0 && i < 8 ? `var(--c${i + 1})` : 'var(--c-other)'; };
+const methColor = m => { const i = S.settings.methods.indexOf(m); return i >= 0 && i < 8 ? `var(--c${i + 1})` : 'var(--c-other)'; };
+
+function groupSum(es, keyFn, emptyLabel) {
+  const m = new Map();
+  for (const e of es) { const k = keyFn(e) || emptyLabel; m.set(k, (m.get(k) || 0) + e.chf); }
+  return [...m.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+}
+
+function dueEntries() {
+  return S.entries.filter(e => e.status === 'geplant').sort((a, b) => a.date.localeCompare(b.date));
+}
+function dueTag(e) {
+  const d = today();
+  if (e.date < d) return '<span class="tag late">Überfällig</span>';
+  if (e.date <= addDays(d, 7)) return '<span class="tag soon">Bald fällig</span>';
+  return '<span class="tag plan">Geplant</span>';
+}
+function updateBadge() {
+  const d = today(), lim = addDays(d, 7);
+  const n = S.entries.filter(e => e.status === 'geplant' && e.type === 'ausgabe' && e.date <= lim).length;
+  const b = $('#due-badge');
+  b.textContent = n; b.hidden = !n;
+  try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* optional */ }
+}
+
+/* =========================================================
+   UI-Bausteine
+   ========================================================= */
+let toastT;
+function toast(msg, action) {
+  const t = $('#toast');
+  t.textContent = msg; t.className = 'show' + (action ? ' action' : '');
+  t.onclick = action || null;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { t.className = ''; }, action ? 12000 : 2600);
+}
+
+function sheet(html, ready) {
+  closeSheet();
+  const bg = document.createElement('div');
+  bg.className = 'sheet-bg';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  bg.addEventListener('click', ev => { if (ev.target === bg) closeSheet(); });
+  document.body.appendChild(bg);
+  document.body.classList.add('noscroll');
+  ready?.($('.sheet', bg));
+}
+function closeSheet() { $('.sheet-bg')?.remove(); document.body.classList.remove('noscroll'); }
+
+const opts = (list, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') +
+  list.map(v => { const [val, lab] = Array.isArray(v) ? v : [v, v]; return `<option value="${esc(val)}"${val === sel ? ' selected' : ''}>${esc(lab)}</option>`; }).join('');
+const seg = (name, items, cur) => `<div class="seg">${items.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"${v === cur ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+const kpi = (k, v, cls = '') => `<div class="kpi"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
+
+function budgetBar(t, st) {
+  if (!t.budget) return '';
+  const b = t.budget, pp = Math.min(st.paid / b, 1) * 100;
+  const pl = Math.max(Math.min((st.paid + st.planned) / b, 1) * 100 - pp, 0);
+  const over = st.cost > b;
+  return `<div class="bar${over ? ' over' : ''}" role="img" aria-label="Budget"><i class="paid" style="width:${pp}%"></i><i class="plan" style="width:${pl}%"></i></div>
+    <div class="row-flex small"><span>${chf(st.cost, false)} von ${chf(b, false)} (${Math.round(st.cost / b * 100)} %)</span>
+    <span class="${over ? 'neg' : 'muted'}">${over ? '▲ Über Budget: ' + chf(st.cost - b, false) : 'Rest ' + chf(b - st.cost, false)}</span></div>`;
+}
+
+function entryRow(e, showTrip = true) {
+  const t = tripById(e.tripId);
+  const meta = [showTrip && t ? t.name : '', e.cat, e.method, e.party].filter(Boolean).map(esc).join(' · ');
+  const fx = e.cur && e.cur !== 'CHF' && e.fx ? `${esc(e.cur)} ${nf2.format(e.fx)} · ` : '';
+  const tag = e.status === 'geplant' ? ' ' + dueTag(e) : '';
+  return `<li class="row" data-act="edit-entry" data-id="${e.id}">
+    <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
+    <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.type === 'eingang' ? '+' : ''}${chf(e.chf)}</div>
+    <div class="row-sub">${fx}${fmtDate(e.date)}${tag}</div></div></li>`;
+}
+
+function dueRow(e) {
+  const t = tripById(e.tripId);
+  return `<li class="row" data-act="edit-entry" data-id="${e.id}">
+    <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Zahlung')}</div>
+    <div class="row-sub">${fmtDate(e.date)} · ${esc(t?.name || '')}${e.party ? ' · ' + esc(e.party) : ''} ${dueTag(e)}</div></div>
+    <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.type === 'eingang' ? '+' : ''}${chf(e.chf)}</div>
+    <button class="btn small sec" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'Erhalten' : 'Bezahlt'} ✓</button></div></li>`;
+}
+
+/* ---------- Diagramme (SVG/HTML, ohne Bibliothek) ---------- */
+function donut(items, centerLabel) {
+  const total = items.reduce((a, b) => a + b.value, 0);
+  if (!total) return '<p class="muted">Keine Daten.</p>';
+  let main = items.slice(0, 8), rest = items.slice(8);
+  main = main.map(i => ({ ...i }));
+  if (rest.length) main.push({ label: 'Übrige', value: rest.reduce((a, b) => a + b.value, 0), color: 'var(--c-other)' });
+  const R = 56, C = 2 * Math.PI * R, gap = main.length > 1 ? 2 : 0;
+  let off = 0, circles = '';
+  for (const i of main) {
+    const len = i.value / total * C;
+    circles += `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${i.color}" stroke-width="20" stroke-dasharray="${Math.max(len - gap, 0.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"><title>${esc(i.label)}: ${chf(i.value, false)}</title></circle>`;
+    off += len;
+  }
+  const legend = main.map(i => `<li><span class="sw" style="background:${i.color}"></span><span class="nm">${esc(i.label)}</span><span class="vl">${chf(i.value, false)}</span><span class="pc">${Math.round(i.value / total * 100)}%</span></li>`).join('');
+  return `<div class="donut-wrap"><svg class="donut" viewBox="0 0 140 140" role="img" aria-label="Verteilung">${circles}
+    <text class="mid" x="70" y="66">${esc(centerLabel || 'Total')}</text><text class="mid2" x="70" y="84">${chf(total, false).replace('CHF ', '')}</text></svg>
+    <ul class="legend">${legend}</ul></div>`;
+}
+
+function hbars(items, fmt, colorFn) {
+  const max = Math.max(...items.map(i => i.value), 1);
+  return items.map(i => `<div class="hb"><span class="nm" title="${esc(i.label)}">${esc(i.label)}</span>
+    <span class="tr"><i style="width:${Math.max(i.value / max * 100, 1)}%;${colorFn ? 'background:' + colorFn(i) : ''}"></i></span><span class="vl">${fmt(i)}</span></div>`).join('');
+}
+
+function vbars(data) {
+  const n = data.length;
+  if (!n) return '';
+  const bw = n > 8 ? 16 : 24, gap = n > 8 ? 8 : 16, pad = 6, H = 160, top = 16, bot = 20, ch = H - top - bot;
+  const W = pad * 2 + n * (bw + gap) - gap, max = Math.max(...data.map(d => d.value), 1);
+  let g = `<line class="axis" x1="0" x2="${W}" y1="${top + ch}" y2="${top + ch}"/>`;
+  data.forEach((d, i) => {
+    const x = pad + i * (bw + gap), h = Math.max(d.value / max * ch, 1), y = top + ch - h, r = Math.min(4, h);
+    g += `<path d="M${x},${y + h} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + bw - r},${y} Q${x + bw},${y} ${x + bw},${y + r} L${x + bw},${y + h} Z" fill="var(--c1)"><title>${esc(d.label)}: ${chf(d.value, false)}</title></path>
+      <text x="${x + bw / 2}" y="${y - 4}" text-anchor="middle">${kfmt(d.value)}</text>
+      <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${n > 8 ? '’' + String(d.label).slice(2) : d.label}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kosten pro Jahr">${g}</svg>`;
+}
+
+function lineChart(es) {
+  const ex = es.filter(e => e.type === 'ausgabe').sort((a, b) => a.date.localeCompare(b.date));
+  if (ex.length < 2) return '';
+  const d0 = ex[0].date, d1 = ex[ex.length - 1].date;
+  const span = Math.max(daysBetween(d0, d1), 1);
+  const W = 340, H = 170, L = 44, R = 10, T = 12, B = 22;
+  let cum = 0; const pts = ex.map(e => { cum += e.chf; return { d: e.date, v: cum }; });
+  const max = cum;
+  const X = d => L + daysBetween(d0, d) / span * (W - L - R);
+  const Y = v => T + (1 - v / max) * (H - T - B);
+  const td = today();
+  const solid = pts.filter(p => p.d <= td), fut = pts.filter(p => p.d > td);
+  const path = a => a.map((p, i) => `${i ? 'L' : 'M'}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
+  let g = '';
+  [0, .5, 1].forEach(f => { const y = Y(max * f); g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 5}" y="${y + 3}" text-anchor="end">${kfmt(max * f)}</text>`; });
+  g += `<text x="${L}" y="${H - 6}">${fmtDate(d0)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${fmtDate(d1)}</text>`;
+  if (solid.length) g += `<path d="${path(solid)}" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round"/>`;
+  if (fut.length) {
+    const startPt = solid.length ? [solid[solid.length - 1], ...fut] : fut;
+    g += `<path d="${path(startPt)}" fill="none" stroke="var(--c1)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+  }
+  const last = pts[pts.length - 1];
+  g += `<circle cx="${X(last.d)}" cy="${Y(last.v)}" r="4" fill="var(--c1)" stroke="var(--surface)" stroke-width="2"/>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kumulierte Ausgaben">${g}</svg>
+    <p class="muted small">Kumulierte Ausgaben, gestrichelt = noch geplant.</p>`;
+}
+
+/* =========================================================
+   Ansichten
+   ========================================================= */
+const F = { q: '', trip: '', type: '', status: '', cat: '', method: '', limit: 100 };
+const ST = { scope: 'all', sort: 'perDay', dir: -1 };
+
+function viewHome() {
+  const t = focusTrip();
+  let h = '';
+  if (!S.trips.length) {
+    return { title: 'Ferienbudget', html: `<div class="card empty"><div class="big">🧳</div><h3>Willkommen</h3>
+      <p>Lege deine erste Reise an oder übernimm die ${SEED_TRIPS.length} Reisen aus deiner Vorlage-Tabelle.</p>
+      <button class="btn block" data-act="new-trip">Neue Reise anlegen</button>
+      <button class="btn sec block" data-act="load-seed">Reisen aus Vorlage laden (${SEED_TRIPS.length})</button>
+      <button class="btn sec block" data-act="import-json">Backup wiederherstellen</button></div>` };
+  }
+  const days = S.settings.lastBackup ? daysBetween(S.settings.lastBackup.slice(0, 10), today()) : null;
+  if (S.entries.length && (days === null || days > 30)) {
+    h += `<div class="banner"><b>Backup empfohlen.</b> ${days === null ? 'Noch nie gesichert.' : `Letztes Backup vor ${days} Tagen.`} Die Daten liegen nur auf diesem Gerät. <a href="#/settings" style="color:inherit;font-weight:600">Jetzt sichern</a></div>`;
+  }
+  if (t) {
+    const st = tripStats(t), ph = tripPhase(t);
+    let when = '';
+    if (ph === 'upcoming' && t.start) { const n = daysBetween(today(), t.start); when = `<span class="tag soon">in ${n} Tag${n === 1 ? '' : 'en'}</span>`; }
+    else if (ph === 'live') when = `<span class="tag live">unterwegs · Tag ${daysBetween(t.start, today()) + 1} von ${st.days + 1}</span>`;
+    else when = '<span class="tag plan">vergangen</span>';
+    h += `<h2>${ph === 'past' ? 'Letzte Reise' : ph === 'live' ? 'Aktuelle Reise' : 'Nächste Reise'}</h2>
+      <div class="card" data-act="go" data-href="#/trip/${t.id}" style="cursor:pointer">
+        <div class="row-flex"><h3>${esc(t.name)}</h3>${when}</div>
+        <div class="muted">${fmtDate(t.start)} – ${fmtDate(t.end)} · ${st.persons} Pers. · ${st.days} Tage</div>
+        ${budgetBar(t, st)}
+        <div class="kpis">${kpi('Kosten total', chf(st.cost, false))}${kpi('Bezahlt', chf(st.paid, false))}${kpi('Noch offen', chf(st.planned, false))}${kpi('Pro Pers. und Tag', chf(st.perDay, false))}</div>
+      </div>`;
+  }
+  const due = dueEntries().filter(e => e.type === 'ausgabe').slice(0, 5);
+  h += `<h2><a class="section-link" href="#/due">Alle</a>Anstehende Zahlungen</h2>`;
+  h += due.length ? `<div class="card tight"><ul class="list">${due.map(dueRow).join('')}</ul></div>` : '<div class="card muted">Keine geplanten Zahlungen.</div>';
+  const last = [...S.entries].filter(e => e.status === 'bezahlt').sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  if (last.length) h += `<h2><a class="section-link" href="#/entries">Alle</a>Letzte Buchungen</h2><div class="card tight"><ul class="list">${last.map(e => entryRow(e)).join('')}</ul></div>`;
+  const all = S.trips.map(tripStats).filter(s => s.cost > 0);
+  if (all.length) {
+    const tot = all.reduce((a, s) => a + s.cost, 0), ppd = all.filter(s => s.perDay > 0);
+    h += `<h2>Gesamt</h2><div class="card"><div class="kpis" style="margin-top:0">${kpi('Reisen', S.trips.length)}${kpi('Gesamtkosten', chf(tot, false))}${kpi('Ø pro Reise', chf(tot / all.length, false))}${kpi('Ø Pers. und Tag', chf(ppd.reduce((a, s) => a + s.perDay, 0) / (ppd.length || 1), false))}</div></div>`;
+  }
+  return { title: 'Ferienbudget', html: h };
+}
+
+function viewTrips() {
+  const groups = { live: [], upcoming: [], past: [] };
+  sortedTrips().forEach(t => groups[tripPhase(t)].push(t));
+  groups.upcoming.reverse();
+  const sec = (title, list) => !list.length ? '' : `<h2>${title}</h2><div class="card tight"><ul class="list">${list.map(t => {
+    const st = tripStats(t);
+    return `<li class="row" data-act="go" data-href="#/trip/${t.id}"><div class="row-main"><div class="row-title">${esc(t.name)}</div>
+      <div class="row-sub">${fmtDate(t.start)} – ${fmtDate(t.end)} · ${st.persons} Pers.${st.planned > 0 ? ' · <b>' + chf(st.planned, false) + ' offen</b>' : ''}</div></div>
+      <div class="row-side"><div class="amt">${chf(st.cost, false)}</div><div class="row-sub">${st.perDay ? chf(st.perDay, false) + ' / Pers. · Tag' : '&nbsp;'}</div></div><span class="chev">›</span></li>`;
+  }).join('')}</ul></div>`;
+  let h = `<button class="btn block" data-act="new-trip" style="margin:0 0 4px">+ Neue Reise</button>`;
+  h += sec('Unterwegs', groups.live) + sec('Geplant', groups.upcoming) + sec('Vergangen', groups.past);
+  if (!S.trips.length) h += `<div class="card empty"><div class="big">🧳</div><p>Noch keine Reisen.</p><button class="btn sec block" data-act="load-seed">Reisen aus Vorlage laden (${SEED_TRIPS.length})</button></div>`;
+  return { title: 'Reisen', html: h };
+}
+
+function viewTrip(id) {
+  const t = tripById(id);
+  if (!t) return { title: 'Reise', html: '<div class="card empty">Reise nicht gefunden.</div>', back: '#/trips' };
+  const st = tripStats(t), es = tripEntries(t.id);
+  const exp = es.filter(e => e.type === 'ausgabe');
+  let h = `<div class="card"><div class="muted">${fmtDate(t.start)} – ${fmtDate(t.end)} · ${st.days} Tage · ${st.persons} Pers.</div>
+    ${budgetBar(t, st)}
+    <div class="kpis">${kpi('Kosten total', chf(st.cost))}${kpi('Bezahlt', chf(st.paid))}${kpi('Noch offen', chf(st.planned))}${kpi('Eingänge', chf(st.inc + st.incPlanned))}
+    ${kpi('Pro Person', chf(st.perPers, false))}${kpi('Pro Pers. und Woche', chf(st.perWeek, false))}${kpi('Pro Pers. und Tag', chf(st.perDay, false))}${kpi('Saldo (Eingang − bezahlt)', chf(st.saldo), st.saldo < 0 ? 'neg' : 'pos')}</div>
+    ${t.notes ? `<p class="muted" style="white-space:pre-wrap">${esc(t.notes)}</p>` : ''}
+    <div class="btns"><button class="btn" data-act="new-entry" data-trip="${t.id}">+ Buchung</button><button class="btn sec" data-act="edit-trip" data-id="${t.id}">Reise bearbeiten</button></div></div>`;
+  if (st.legacy) h += `<div class="banner">Für diese Reise ist nur der Gesamtbetrag aus der Vorlage hinterlegt. Sobald du Ausgaben erfasst, ersetzen diese den Gesamtbetrag.</div>`;
+  if (exp.length) {
+    h += `<h2>Kosten nach Kategorie</h2><div class="card">${donut(groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) })), 'Ausgaben')}</div>`;
+    const lc = lineChart(es); if (lc) h += `<h2>Verlauf</h2><div class="card">${lc}</div>`;
+  }
+  const pend = es.filter(e => e.status === 'geplant').sort((a, b) => a.date.localeCompare(b.date));
+  if (pend.length) h += `<h2>Geplante Zahlungen</h2><div class="card tight"><ul class="list">${pend.map(dueRow).join('')}</ul></div>`;
+  const rest = es.filter(e => e.status !== 'geplant').sort((a, b) => b.date.localeCompare(a.date));
+  if (rest.length) h += `<h2><a class="section-link" href="#/entries?trip=${t.id}">Filtern</a>Buchungen (${rest.length})</h2><div class="card tight"><ul class="list">${rest.slice(0, 40).map(e => entryRow(e, false)).join('')}</ul></div>${rest.length > 40 ? `<p class="muted small" style="text-align:center"><a href="#/entries?trip=${t.id}">Alle ${rest.length} anzeigen</a></p>` : ''}`;
+  return { title: t.name, html: h, back: '#/trips' };
+}
+
+function filteredEntries() {
+  const q = F.q.trim().toLowerCase();
+  return S.entries.filter(e => {
+    if (F.trip && e.tripId !== F.trip) return false;
+    if (F.type && e.type !== F.type) return false;
+    if (F.status && e.status !== F.status) return false;
+    if (F.cat && e.cat !== F.cat) return false;
+    if (F.method && e.method !== F.method) return false;
+    if (q && !`${e.text} ${e.party} ${e.note} ${e.cat} ${e.method}`.toLowerCase().includes(q)) return false;
+    return true;
+  }).sort((a, b) => b.date.localeCompare(a.date));
+}
+function entriesListHTML() {
+  const es = filteredEntries();
+  if (!es.length) return '<div class="card empty">Keine Buchungen gefunden.</div>';
+  const out = es.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
+  const inn = es.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
+  return `<p class="muted small" style="margin:0 4px 8px">${es.length} Buchungen · Ausgaben ${chf(out)} · Eingänge ${chf(inn)}</p>
+    <div class="card tight"><ul class="list">${es.slice(0, F.limit).map(e => entryRow(e)).join('')}</ul></div>
+    ${es.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${es.length - F.limit})</button>` : ''}`;
+}
+function viewEntries() {
+  const h = `<div class="filters">
+    <input class="wide" type="search" placeholder="Suchen …" data-f="q" value="${esc(F.q)}">
+    <select data-f="trip">${opts(sortedTrips().map(t => [t.id, t.name]), F.trip, 'Alle Reisen')}</select>
+    <select data-f="cat">${opts(S.settings.categories, F.cat, 'Alle Kategorien')}</select>
+    <select data-f="method">${opts(S.settings.methods, F.method, 'Alle Zahlungsmittel')}</select>
+    <select data-f="type">${opts([['ausgabe', 'Ausgaben'], ['eingang', 'Eingänge']], F.type, 'Ausgaben + Eingänge')}</select>
+    <select class="wide" data-f="status">${opts([['bezahlt', 'Nur bezahlt'], ['geplant', 'Nur geplant']], F.status, 'Bezahlt + geplant')}</select>
+  </div><div id="elist">${entriesListHTML()}</div>`;
+  return { title: 'Buchungen', html: h };
+}
+
+function viewDue() {
+  const d = today(), soon = addDays(d, 7);
+  const all = dueEntries();
+  const late = all.filter(e => e.date < d), week = all.filter(e => e.date >= d && e.date <= soon), later = all.filter(e => e.date > soon);
+  const sec = (t, l) => l.length ? `<h2>${t}</h2><div class="card tight"><ul class="list">${l.map(dueRow).join('')}</ul></div>` : '';
+  let h = '';
+  if (all.length) {
+    const sum = all.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
+    h += `<div class="card row-flex"><div><div class="muted small">Offene Zahlungen</div><div class="amt" style="font-size:20px">${chf(sum)}</div></div>
+      <button class="btn sec small" data-act="ics">Kalender (.ics)</button></div>`;
+  }
+  h += sec('Überfällig', late) + sec('Nächste 7 Tage', week) + sec('Später', later);
+  if (!all.length) h += `<div class="card empty"><div class="big">✅</div><p>Keine geplanten Zahlungen.</p></div>`;
+  h += `<button class="btn block" data-act="new-entry" data-planned="1">+ Zahlungstermin planen</button>`;
+  return { title: 'Zahlungstermine', html: h };
+}
+
+function viewStats() {
+  const opt = `<select data-ch="scope" style="margin-bottom:12px">${opts([['all', 'Alle Reisen'], ...sortedTrips().map(t => [t.id, t.name])], ST.scope)}</select>`;
+  if (!S.trips.length) return { title: 'Statistik', html: '<div class="card empty">Noch keine Daten.</div>' };
+  let h = opt;
+  if (ST.scope !== 'all' && tripById(ST.scope)) {
+    const t = tripById(ST.scope), st = tripStats(t), es = tripEntries(t.id), exp = es.filter(e => e.type === 'ausgabe');
+    h += `<div class="card"><div class="kpis" style="margin-top:0">${kpi('Kosten total', chf(st.cost, false))}${kpi('Pro Person', chf(st.perPers, false))}${kpi('Pro Pers. und Woche', chf(st.perWeek, false))}${kpi('Pro Pers. und Tag', chf(st.perDay, false))}</div>${budgetBar(t, st)}</div>`;
+    if (!exp.length) return { title: 'Statistik', html: h + '<div class="card muted">Noch keine Ausgaben erfasst.</div>' };
+    h += `<h2>Kategorien</h2><div class="card">${donut(groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) })), 'Ausgaben')}</div>`;
+    const paid = exp.filter(e => e.status === 'bezahlt');
+    h += `<h2>Bezahlt mit</h2><div class="card">${hbars(groupSum(paid, e => e.method, 'Ohne Angabe'), i => chf(i.value, false), i => methColor(i.label))}</div>`;
+    const people = groupSum(es.filter(e => e.party), e => e.party, '');
+    if (people.length) h += `<h2>Nach Person / Gegenpartei</h2><div class="card">${hbars(people, i => chf(i.value, false))}</div>`;
+    const lc = lineChart(es); if (lc) h += `<h2>Verlauf</h2><div class="card">${lc}</div>`;
+    return { title: 'Statistik', html: h };
+  }
+  const rows = S.trips.map(t => ({ t, ...tripStats(t) })).filter(r => r.cost > 0);
+  if (!rows.length) return { title: 'Statistik', html: h + '<div class="card muted">Noch keine Kosten erfasst.</div>' };
+  const tot = rows.reduce((a, r) => a + r.cost, 0), withDay = rows.filter(r => r.perDay > 0);
+  h += `<div class="card"><div class="kpis" style="margin-top:0">${kpi('Reisen', rows.length)}${kpi('Gesamtkosten', chf(tot, false))}${kpi('Ø pro Reise', chf(tot / rows.length, false))}${kpi('Ø Pers. und Tag', chf(withDay.reduce((a, r) => a + r.perDay, 0) / (withDay.length || 1), false))}</div></div>`;
+  const byYear = {};
+  rows.forEach(r => { const y = (r.t.start || '').slice(0, 4); if (y) byYear[y] = (byYear[y] || 0) + r.cost; });
+  const years = Object.keys(byYear).sort().map(y => ({ label: y, value: byYear[y] }));
+  if (years.length) h += `<h2>Kosten pro Jahr</h2><div class="card">${vbars(years)}</div>`;
+  h += `<h2>Reisen nach Preis / Pers. und Tag</h2><div class="card">${hbars(withDay.sort((a, b) => b.perDay - a.perDay).map(r => ({ label: r.t.name, value: r.perDay })), i => chf(i.value, false))}</div>`;
+  const exp = S.entries.filter(e => e.type === 'ausgabe');
+  if (exp.length) {
+    h += `<h2>Kategorien (erfasste Buchungen)</h2><div class="card">${donut(groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) })), 'Ausgaben')}</div>`;
+    h += `<h2>Bezahlt mit</h2><div class="card">${hbars(groupSum(exp.filter(e => e.status === 'bezahlt'), e => e.method, 'Ohne Angabe'), i => chf(i.value, false), i => methColor(i.label))}</div>`;
+  }
+  const cols = [['name', 'Reise'], ['start', 'Beginn'], ['days', 'Tage'], ['persons', 'Pers.'], ['cost', 'Kosten'], ['perWeek', '/Pers.·Wo.'], ['perDay', '/Pers.·Tag'], ['perPers', '/Pers.']];
+  const val = (r, k) => k === 'name' ? r.t.name.toLowerCase() : k === 'start' ? r.t.start || '' : r[k];
+  rows.sort((a, b) => { const x = val(a, ST.sort), y = val(b, ST.sort); return (x < y ? -1 : x > y ? 1 : 0) * ST.dir; });
+  h += `<h2>Zusammenfassung</h2><div class="card tight scroll-x"><table class="t"><thead><tr>${cols.map(([k, l]) => `<th data-act="sort" data-key="${k}">${l}${ST.sort === k ? (ST.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${esc(r.t.name)}</td><td>${fmtDate(r.t.start)}</td><td>${r.days}</td><td>${r.persons}</td><td>${nf0.format(r.cost)}</td><td>${nf0.format(r.perWeek)}</td><td>${nf0.format(r.perDay)}</td><td>${nf0.format(r.perPers)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td>Total</td><td></td><td>${rows.reduce((a, r) => a + r.days, 0)}</td><td></td><td>${nf0.format(tot)}</td><td></td><td></td><td></td></tr></tfoot></table></div>
+    <p class="muted small">Beträge in CHF. Kosten = bezahlte + geplante Ausgaben; Eingänge werden nicht abgezogen.</p>`;
+  return { title: 'Statistik', html: h };
+}
+
+function viewSettings() {
+  const s = S.settings, bk = s.lastBackup ? fmtDate(s.lastBackup.slice(0, 10)) : 'noch nie';
+  const h = `<h2>Daten sichern</h2><div class="card">
+      <p class="muted small" style="margin-top:0">Alle Daten liegen nur auf diesem Gerät. Letztes Backup: <b>${bk}</b></p>
+      <button class="btn block" data-act="export-json">Backup speichern (JSON)</button>
+      <button class="btn sec block" data-act="import-json">Backup wiederherstellen</button></div>
+    <h2>Export / Import (CSV)</h2><div class="card">
+      <button class="btn sec block" data-act="export-csv">Buchungen exportieren</button>
+      <button class="btn sec block" data-act="export-trips-csv">Zusammenfassung exportieren</button>
+      <button class="btn sec block" data-act="import-summary">Zusammenfassung importieren (Vorlage-CSV)</button>
+      <button class="btn sec block" data-act="load-seed">Reisen aus eingebauter Vorlage laden</button></div>
+    <h2>Listen</h2><div class="card">
+      <p class="muted small" style="margin-top:0">Eine Zeile pro Eintrag. Die ersten 8 Kategorien und Zahlungsmittel haben in Diagrammen eigene Farben. Umbenennen ändert bestehende Buchungen nicht.</p>
+      <label>Kategorien<textarea class="lines" data-list="categories">${esc(s.categories.join('\n'))}</textarea></label>
+      <label>Zahlungsmittel<textarea class="lines" data-list="methods">${esc(s.methods.join('\n'))}</textarea></label>
+      <label>Währungen (Kürzel)<textarea class="lines" data-list="currencies">${esc(s.currencies.join('\n'))}</textarea></label></div>
+    <h2>Darstellung</h2><div class="card"><label style="margin-top:0">Design<select data-theme>${opts([['auto', 'Automatisch (System)'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme)}</select></label></div>
+    <h2>Gefahrenzone</h2><div class="card"><button class="btn danger block" data-act="wipe">Alle Daten löschen</button></div>
+    <p class="ver">Ferienbudget v${APP_VERSION} · ${S.trips.length} Reisen · ${S.entries.length} Buchungen</p>`;
+  return { title: 'Einstellungen', html: h, back: '#/home' };
+}
+
+/* =========================================================
+   Router
+   ========================================================= */
+const routes = { home: viewHome, trips: viewTrips, trip: viewTrip, entries: viewEntries, due: viewDue, stats: viewStats, settings: viewSettings };
+let lastHash = null;
+
+function render() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = raw.split('?');
+  const [name0, arg] = path.split('/');
+  const name = routes[name0] ? name0 : 'home';
+  if (name === 'entries' && qs) {
+    const p = new URLSearchParams(qs);
+    Object.assign(F, { q: '', trip: p.get('trip') || '', type: '', status: '', cat: '', method: '', limit: 100 });
+    history.replaceState(null, '', '#/entries');
+  }
+  const y = scrollY, changed = lastHash !== location.hash;
+  lastHash = location.hash;
+  const r = routes[name](arg);
+  $('#title').textContent = r.title;
+  $('#view').innerHTML = r.html;
+  $('#back').hidden = !r.back; $('#back').dataset.href = r.back || '';
+  const tab = name === 'trip' ? 'trips' : name === 'settings' ? '' : name;
+  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  $('#fab').hidden = name === 'settings';
+  window.scrollTo(0, changed ? 0 : y);
+  updateBadge();
+}
+
+/* =========================================================
+   Formulare
+   ========================================================= */
+function openEntry(id, preset = {}) {
+  if (!S.trips.length) { toast('Bitte zuerst eine Reise anlegen'); return openTrip(null); }
+  const old = id ? S.entries.find(e => e.id === id) : null;
+  const e = old ? { ...old } : { type: 'ausgabe', status: 'bezahlt', tripId: focusTrip().id, date: today(), cur: 'CHF', method: S.settings.methods[0], ...preset };
+  const cur = e.cur || 'CHF';
+  const curs = ['CHF', ...S.settings.currencies.filter(c => c !== 'CHF')];
+  if (!curs.includes(cur)) curs.push(cur);
+  const people = [...new Set(S.entries.map(x => x.party).filter(Boolean))].sort();
+  const html = `<form id="ef" autocomplete="off"><h2>${id ? 'Buchung bearbeiten' : 'Neue Buchung'}</h2>
+    ${seg('type', [['ausgabe', 'Ausgabe'], ['eingang', 'Eingang']], e.type)}
+    ${seg('status', [['bezahlt', 'Bezahlt'], ['geplant', 'Geplant']], e.status)}
+    <label>Reise<select name="tripId">${opts(sortedTrips().map(t => [t.id, t.name]), e.tripId)}</select></label>
+    <label>Bezeichnung<input name="text" value="${esc(e.text || '')}" placeholder="z. B. Anzahlung Hotel"></label>
+    <div class="grid2"><label>Kategorie<select name="cat">${opts(S.settings.categories, e.cat, '–')}</select></label>
+    <label><span id="dlabel">Datum</span><input type="date" name="date" value="${esc(e.date)}" required></label></div>
+    <div class="grid2"><label>Währung<select name="cur">${opts(curs, cur)}</select></label>
+    <label class="fxr">Betrag (Fremdwährung)<input name="fx" inputmode="decimal" value="${e.fx ? e.fx : ''}"></label></div>
+    <div class="grid2"><label class="fxr">Kurs (CHF je 1)<input name="rate" inputmode="decimal" value="${e.rate ? e.rate : ''}"></label>
+    <label>Betrag CHF<input name="chf" inputmode="decimal" value="${e.chf ? e.chf : ''}" required></label></div>
+    <label>Zahlungsmittel<select name="method">${opts(S.settings.methods, e.method, '–')}</select></label>
+    <label>Person / Gegenpartei<input name="party" list="parties" value="${esc(e.party || '')}" placeholder="z. B. Andrina, Hotel"></label>
+    <datalist id="parties">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    <label>Notiz<textarea name="note" rows="2">${esc(e.note || '')}</textarea></label>
+    <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Speichern</button></div>
+    ${id ? `<div class="btns"><button type="button" class="btn sec" data-act="dup" data-id="${id}">Duplizieren</button><button type="button" class="btn danger" data-act="del-entry" data-id="${id}">Löschen</button></div>` : ''}</form>`;
+  sheet(html, sh => {
+    const f = $('#ef', sh), el = n => f.elements[n];
+    const sync = () => {
+      const fx = el('cur').value !== 'CHF';
+      $$('.fxr', f).forEach(x => x.classList.toggle('hide', !fx));
+      const t = f.elements.type.value, s = f.elements.status.value;
+      $('#dlabel', f).textContent = t === 'eingang' ? (s === 'geplant' ? 'Erwartet am' : 'Eingang am') : (s === 'geplant' ? 'Fällig am' : 'Bezahlt am');
+    };
+    const recalcChf = () => { const a = num(el('fx').value), r = num(el('rate').value); if (a > 0 && r > 0) el('chf').value = round2(a * r); };
+    f.addEventListener('change', ev => {
+      if (ev.target.name === 'cur' && el('cur').value !== 'CHF') {
+        if (!el('rate').value) el('rate').value = S.settings.rates[el('cur').value] || '';
+        recalcChf();
+      }
+      sync();
+    });
+    f.addEventListener('input', ev => {
+      if (ev.target.name === 'fx' || ev.target.name === 'rate') recalcChf();
+      if (ev.target.name === 'chf') { const a = num(el('fx').value), c = num(el('chf').value); if (a > 0 && c > 0) el('rate').value = +(c / a).toFixed(6); }
+    });
+    sync();
+    f.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const c = num(el('chf').value);
+      if (!(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; }
+      const curv = el('cur').value;
+      const rec = {
+        id: old?.id || uid(), tripId: el('tripId').value, type: f.elements.type.value, status: f.elements.status.value,
+        text: el('text').value.trim(), cat: el('cat').value, date: el('date').value, cur: curv,
+        fx: curv !== 'CHF' ? num(el('fx').value) || 0 : 0, rate: curv !== 'CHF' ? num(el('rate').value) || 0 : 0,
+        chf: round2(c), method: el('method').value, party: el('party').value.trim(), note: el('note').value.trim()
+      };
+      if (curv !== 'CHF' && rec.rate) S.settings.rates[curv] = rec.rate;
+      if (old) Object.assign(old, rec); else S.entries.push(rec);
+      save(); closeSheet(); render(); toast('Gespeichert');
+    });
+    el('text').focus();
+  });
+}
+
+function openTrip(id) {
+  const old = id ? tripById(id) : null;
+  const t = old || { name: '', start: '', end: '', persons: 2, budget: '', notes: '', legacyTotal: '' };
+  const hasExp = old && tripEntries(old.id).some(e => e.type === 'ausgabe');
+  sheet(`<form id="tf" autocomplete="off"><h2>${old ? 'Reise bearbeiten' : 'Neue Reise'}</h2>
+    <label>Name<input name="name" value="${esc(t.name)}" required placeholder="z. B. Malediven 27"></label>
+    <div class="grid2"><label>Beginn<input type="date" name="start" value="${esc(t.start)}" required></label><label>Ende<input type="date" name="end" value="${esc(t.end)}" required></label></div>
+    <div class="grid2"><label>Personen<input name="persons" inputmode="numeric" value="${t.persons || ''}" required></label><label>Budget CHF (optional)<input name="budget" inputmode="decimal" value="${t.budget || ''}"></label></div>
+    ${hasExp ? '' : `<label>Pauschale Gesamtkosten CHF (nur ohne erfasste Ausgaben)<input name="legacy" inputmode="decimal" value="${t.legacyTotal || ''}"></label>`}
+    <label>Notiz<textarea name="notes" rows="2">${esc(t.notes || '')}</textarea></label>
+    <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Speichern</button></div>
+    ${old ? `<div class="btns"><button type="button" class="btn danger" data-act="del-trip" data-id="${old.id}">Reise löschen</button></div>` : ''}</form>`, sh => {
+    const f = $('#tf', sh);
+    f.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const g = n => f.elements[n]?.value ?? '';
+      if (g('end') < g('start')) { toast('Das Ende liegt vor dem Beginn'); return; }
+      const rec = { id: old?.id || uid(), name: g('name').trim(), start: g('start'), end: g('end'), persons: Math.max(parseInt(g('persons'), 10) || 1, 1), budget: num(g('budget')) || 0, notes: g('notes').trim(), legacyTotal: f.elements.legacy ? (num(g('legacy')) || 0) : (old?.legacyTotal || 0) };
+      if (old) Object.assign(old, rec); else S.trips.push(rec);
+      save(); closeSheet(); if (!old) location.hash = '#/trip/' + rec.id; else render(); toast('Gespeichert');
+    });
+    $('input[name=name]', f).focus();
+  });
+}
+
+function openPay(id) {
+  const e = S.entries.find(x => x.id === id); if (!e) return;
+  const inc = e.type === 'eingang';
+  sheet(`<form id="pf"><h2>${inc ? 'Eingang bestätigen' : 'Als bezahlt markieren'}</h2>
+    <p class="muted" style="margin:0">${esc(e.text || e.cat || '')} · <b>${chf(e.chf)}</b></p>
+    <label>${inc ? 'Eingegangen am' : 'Bezahlt am'}<input type="date" name="date" value="${today()}" required></label>
+    <label>Zahlungsmittel<select name="method">${opts(S.settings.methods, e.method, '–')}</select></label>
+    <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Bestätigen</button></div></form>`, sh => {
+    $('#pf', sh).addEventListener('submit', ev => {
+      ev.preventDefault();
+      const f = ev.target.elements;
+      e.status = 'bezahlt'; e.date = f.date.value; e.method = f.method.value;
+      save(); closeSheet(); render(); toast(inc ? 'Eingang verbucht' : 'Als bezahlt verbucht');
+    });
+  });
+}
+
+/* =========================================================
+   Dateien: Export / Import
+   ========================================================= */
+async function saveFile(name, mime, text) {
+  const blob = new Blob([text], { type: mime });
+  const file = new File([blob], name, { type: mime });
+  try {
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: name }); return true;
+    }
+  } catch (e) { if (e.name === 'AbortError') return false; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return true;
+}
+function pickFile(accept, cb) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = accept; inp.style.display = 'none';
+  inp.onchange = async () => { const f = inp.files[0]; inp.remove(); if (f) cb(await f.text(), f); };
+  document.body.appendChild(inp); inp.click();
+}
+
+async function exportJSON() {
+  const ok = await saveFile(`Ferienbudget-Backup-${today()}.json`, 'application/json', JSON.stringify({ app: 'Ferienbudget', appVersion: APP_VERSION, exportedAt: new Date().toISOString(), data: S }, null, 1));
+  if (ok) { S.settings.lastBackup = new Date().toISOString(); save(); render(); toast('Backup gespeichert'); }
+}
+function importJSON() {
+  pickFile('.json,application/json', txt => {
+    try {
+      const j = JSON.parse(txt), d = j.data || j;
+      if (!Array.isArray(d.trips) || !Array.isArray(d.entries)) throw new Error('Kein gültiges Backup');
+      if (!confirm(`Backup mit ${d.trips.length} Reisen und ${d.entries.length} Buchungen laden?\nDie aktuellen Daten werden ersetzt.`)) return;
+      S = migrate(d); save(); applyTheme(); render(); toast('Backup wiederhergestellt');
+    } catch (e) { toast('Import fehlgeschlagen: ' + e.message); }
+  });
+}
+async function exportCSV() {
+  const head = ['Reise', 'Datum', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
+  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', fmtDate(e.date), e.type === 'eingang' ? 'Eingang' : 'Ausgabe', e.status === 'geplant' ? 'geplant' : 'bezahlt', e.text, e.cat, e.method, e.party, e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
+  await saveFile(`Ferienbudget-Buchungen-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'));
+}
+async function exportTripsCSV() {
+  const head = ['Reise', 'Jahr', 'Beginn', 'Ende', 'Tage', 'Pers.', 'Kosten Total', 'Preis / Pers. und Woche', 'Preis / Pers. und Tag', 'Preis / Pers. total'];
+  const rows = sortedTrips().map(t => { const s = tripStats(t); return [t.name, (t.start || '').slice(0, 4), fmtDate(t.start), fmtDate(t.end), s.days + 'T', s.persons, Math.round(s.cost), Math.round(s.perWeek), Math.round(s.perDay), Math.round(s.perPers)]; });
+  await saveFile(`Ferienbudget-Reisen-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'));
+}
+function addTrips(list) {
+  let n = 0;
+  for (const t of list) {
+    if (!t.name || !t.start || !t.end) continue;
+    if (S.trips.some(x => x.name === t.name && x.start === t.start)) continue;
+    S.trips.push({ id: uid(), name: t.name, start: t.start, end: t.end, persons: t.persons || 1, budget: 0, notes: '', legacyTotal: t.legacyTotal || 0 }); n++;
+  }
+  save(); render();
+  toast(n ? `${n} Reisen übernommen` : 'Nichts Neues gefunden (Reisen bereits vorhanden)');
+}
+function importSummary() {
+  pickFile('.csv,text/csv', txt => {
+    const rows = parseCSV(txt), hdr = (rows[0] || []).map(h => h.trim().toLowerCase());
+    const ix = n => hdr.findIndex(h => h === n.toLowerCase());
+    const iN = ix('Reise'), iB = ix('Beginn'), iE = ix('Ende'), iP = ix('Pers.'), iK = ix('Kosten Total');
+    if ([iN, iB, iE, iP, iK].some(i => i < 0)) { toast('Spalten nicht erkannt (Reise, Beginn, Ende, Pers., Kosten Total)'); return; }
+    addTrips(rows.slice(1).map(r => ({ name: (r[iN] || '').trim(), start: parseDE(r[iB]), end: parseDE(r[iE]), persons: parseInt(r[iP], 10) || 1, legacyTotal: Math.max(parseMoney(r[iK]) || 0, 0) })));
+  });
+}
+
+function makeICS() {
+  const esc2 = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ferienbudget//DE', 'CALSCALE:GREGORIAN'];
+  for (const e of dueEntries()) {
+    const d = e.date.replace(/-/g, ''), t = tripById(e.tripId);
+    L.push('BEGIN:VEVENT', `UID:${e.id}@ferienbudget`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(e.date, 1).replace(/-/g, '')}`,
+      `SUMMARY:${esc2((e.type === 'eingang' ? 'Eingang: ' : 'Zahlung: ') + (e.text || e.cat) + ' (' + chf(e.chf) + ')')}`,
+      `DESCRIPTION:${esc2([t?.name, e.party, e.method, e.note].filter(Boolean).join(' · '))}`,
+      'BEGIN:VALARM', 'TRIGGER:-P2D', 'ACTION:DISPLAY', 'DESCRIPTION:Zahlung fällig', 'END:VALARM', 'END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  return L.join('\r\n');
+}
+
+/* =========================================================
+   Events
+   ========================================================= */
+const actions = {
+  go: el => { location.hash = el.dataset.href; },
+  close: () => closeSheet(),
+  'new-entry': el => openEntry(null, { ...(el.dataset.trip ? { tripId: el.dataset.trip } : {}), ...(el.dataset.planned ? { status: 'geplant', date: addDays(today(), 7) } : {}) }),
+  'edit-entry': el => openEntry(el.dataset.id),
+  pay: el => openPay(el.dataset.id),
+  dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
+  'del-entry': el => { if (confirm('Buchung löschen?')) { S.entries = S.entries.filter(e => e.id !== el.dataset.id); save(); closeSheet(); render(); toast('Gelöscht'); } },
+  'new-trip': () => openTrip(null),
+  'edit-trip': el => openTrip(el.dataset.id),
+  'del-trip': el => {
+    const n = tripEntries(el.dataset.id).length;
+    if (confirm(`Reise${n ? ` und ${n} Buchungen` : ''} löschen?`)) { S.trips = S.trips.filter(t => t.id !== el.dataset.id); S.entries = S.entries.filter(e => e.tripId !== el.dataset.id); save(); closeSheet(); location.hash = '#/trips'; render(); toast('Gelöscht'); }
+  },
+  sort: el => { const k = el.dataset.key; if (ST.sort === k) ST.dir *= -1; else { ST.sort = k; ST.dir = k === 'name' || k === 'start' ? 1 : -1; } render(); },
+  more: () => { F.limit += 100; $('#elist').innerHTML = entriesListHTML(); },
+  'export-json': exportJSON, 'import-json': importJSON,
+  'export-csv': exportCSV, 'export-trips-csv': exportTripsCSV, 'import-summary': importSummary,
+  'load-seed': () => addTrips(SEED_TRIPS),
+  ics: async () => { if (!dueEntries().length) return toast('Keine Termine'); await saveFile('Ferienbudget-Termine.ics', 'text/calendar;charset=utf-8', makeICS()); },
+  wipe: async () => {
+    if (!confirm('Wirklich ALLE Reisen und Buchungen löschen?')) return;
+    if (!confirm('Das kann nicht rückgängig gemacht werden. Backup erstellt?')) return;
+    S = defaults(); save(); applyTheme(); location.hash = '#/home'; render(); toast('Alle Daten gelöscht');
+  }
+};
+
+document.addEventListener('click', ev => {
+  const el = ev.target.closest('[data-act]');
+  if (!el) return;
+  if (el.tagName === 'A') return;
+  ev.stopPropagation();
+  actions[el.dataset.act]?.(el);
+});
+
+document.addEventListener('input', ev => {
+  const f = ev.target.dataset?.f;
+  if (f === 'q') { F.q = ev.target.value; F.limit = 100; $('#elist').innerHTML = entriesListHTML(); }
+});
+document.addEventListener('change', ev => {
+  const t = ev.target, f = t.dataset?.f;
+  if (f && f !== 'q') { F[f] = t.value; F.limit = 100; $('#elist').innerHTML = entriesListHTML(); }
+  if (t.dataset?.ch === 'scope') { ST.scope = t.value; render(); }
+  if (t.dataset?.list) {
+    const arr = t.value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (arr.length) { S.settings[t.dataset.list] = [...new Set(arr)]; save(); toast('Gespeichert'); }
+  }
+  if (t.hasAttribute?.('data-theme')) { S.settings.theme = t.value; save(); applyTheme(); }
+});
+
+$('#fab').onclick = () => openEntry(null);
+$('#gear').onclick = () => { location.hash = '#/settings'; };
+$('#back').onclick = e => { location.hash = e.currentTarget.dataset.href || '#/home'; };
+window.addEventListener('hashchange', () => { closeSheet(); render(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateBadge(); });
+
+function applyTheme() {
+  const t = S.settings.theme;
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+}
+
+/* =========================================================
+   Start
+   ========================================================= */
+async function init() {
+  await DB.open();
+  try { S = migrate(await DB.get('state')); } catch { S = defaults(); }
+  applyTheme();
+  navigator.storage?.persist?.().catch(() => {});
+  render();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        w?.addEventListener('statechange', () => {
+          if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Neue Version verfügbar – hier tippen zum Aktualisieren', () => w.postMessage('skipWaiting'));
+        });
+      });
+    }).catch(() => {});
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  }
+}
+init();
