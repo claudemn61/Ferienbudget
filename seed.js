@@ -368,6 +368,7 @@ const SEED_DETAIL = {"4-Vallées":{"segs":[],"notes":"","rows":[["a","b","2019-0
 
 /* Korrekturen nach dem Detail-Import (einmalig je Schlüssel, idempotent) */
 const SEED_FIXES = [
+ { key: 'methods-visa#1', renameMethods: true }, // Kreditkarte Claude/Bea → VISA Claude/Bea
  { key: 'wr27-fluege#1', trip: 'Weltreise 27',
    dropNotes: ['Flug ZRH-MNL für Alena', 'Noch ohne Preis:'],
    dropSegs: ['Alena'],
