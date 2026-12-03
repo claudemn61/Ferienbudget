@@ -425,7 +425,7 @@ function entriesListHTML() {
   const { plan, done } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
-  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small" data-act="order">${F.order ? 'Fertig' : '↕︎ Reihenfolge'}</button>`;
+  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕︎'}</button>`;
   let h = '';
   if (plan.length) {
     h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span>${orderBtn}</div>
