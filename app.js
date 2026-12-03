@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.1.2';
+const APP_VERSION = '1.1.3';
 
 /* =========================================================
    Hilfsfunktionen
@@ -246,7 +246,7 @@ const mCls = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; r
 const M_EMOJI = { claude: '💳', bea: '💳', visa: '💳', bar: '💸', rech: '✉️' };
 const mIcon = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? `<span class="micon" aria-hidden="true">${M_EMOJI[k]}</span>` : ''; };
 /* Zeile 2: Teilabschnitt rot hervorgehoben */
-const metaHTML = (e, t, showTrip) => [showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || '')].filter(Boolean).join(' · ');
+const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${fmtDate(e.evt)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || '')].filter(Boolean).join(' · ');
 /* Eine Liste: Bezahltes grün, Offenes rot hinterlegt */
 const stCls = e => S.settings.oneList ? (e.status === 'geplant' ? ' st-open' : ' st-paid') : '';
 function entryRow(e, showTrip = true) {
@@ -272,7 +272,9 @@ function placeNew(e) {
   const top = pos === 'top';
   e.ord = asc ? (top ? lo - 1 : hi + 1) : (top ? hi + 1 : lo - 1);
 }
-const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(e.date) / 864e5);
+/* Sortierdatum: Zahlungsdatum oder (Einstellung) Ereignisdatum, falls erfasst */
+const sortDate = e => (S.settings.sortBy === 'evt' && e.evt) || e.date;
+const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(sortDate(e)) / 864e5);
 function splitLists(es) {
   const cmp = (a, b) => ordKey(a) - ordKey(b); // stabil: gleiche Daten bleiben in Erfassungsreihenfolge
   return { plan: es.filter(e => e.status === 'geplant').sort(cmp), done: es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a)), all: es.slice().sort((a, b) => cmp(b, a)) };
@@ -600,6 +602,7 @@ function viewSettings() {
       <label>Währungen (Kürzel)<textarea class="lines" data-list="currencies">${esc(s.currencies.join('\n'))}</textarea></label></div>
     <h2>Darstellung</h2><div class="card"><label style="margin-top:0">Design<select data-theme>${opts([['auto', 'Automatisch (System)'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme)}</select></label>
       <label>Buchungsliste (Details)<select data-onelist>${opts([['0', 'Getrennt: Geplant und Erfolgt'], ['1', 'Eine Liste: bezahlt grün, offen rot']], s.oneList ? '1' : '0')}</select></label>
+      <label>Buchungen sortieren nach<select data-sortby>${opts([['pay', 'Zahlungsdatum'], ['evt', 'Ereignisdatum (sonst Zahlungsdatum)']], s.sortBy === 'evt' ? 'evt' : 'pay')}</select></label>
       <label>Neue Buchungen einfügen<select data-newpos>${opts([['date', 'Nach Datum einreihen'], ['top', 'Oben in der Liste'], ['bottom', 'Unten in der Liste']], s.newPos || 'date')}</select></label></div>
     <h2>Gefahrenzone</h2><div class="card"><button class="btn danger block" data-act="wipe">Alle Daten löschen</button></div>
     <p class="ver">Ferienbudget v${APP_VERSION} · ${S.trips.length} Reisen · ${S.entries.length} Buchungen</p>`;
@@ -693,6 +696,7 @@ function openEntry(id, preset = {}) {
     <label>Bezeichnung<input name="text" value="${esc(e.text || '')}" placeholder="z. B. Anzahlung Hotel"></label>
     <div class="grid2"><label>Kategorie<select name="cat">${opts(S.settings.categories, e.cat, '–')}</select></label>
     <label><span id="dlabel">Datum</span><input type="date" name="date" value="${esc(e.date)}" required></label></div>
+    <label>Ereignis am <span class="muted small">(bei Dauer Beginn, optional)</span><input type="date" name="evt" value="${esc(e.evt || '')}"></label>
     <div class="grid2"><label>Währung<select name="cur">${opts(curs, cur)}</select></label>
     <label class="fxr">Betrag (Fremdwährung)<input name="fx" inputmode="decimal" value="${e.fx ? e.fx : ''}"></label></div>
     <div class="grid2"><label class="fxr">Kurs (CHF je 1)<input name="rate" inputmode="decimal" value="${e.rate ? e.rate : ''}"></label>
@@ -753,12 +757,12 @@ function openEntry(id, preset = {}) {
       const curv = el('cur').value;
       const rec = {
         id: old?.id || uid(), tripId: el('tripId').value, type: f.elements.type.value, status: f.elements.status.value,
-        text: el('text').value.trim(), cat: el('cat').value, date: el('date').value, cur: curv,
+        text: el('text').value.trim(), cat: el('cat').value, date: el('date').value, evt: el('evt').value || '', cur: curv,
         fx: curv !== 'CHF' ? num(el('fx').value) || 0 : 0, rate: curv !== 'CHF' ? num(el('rate').value) || 0 : 0,
         chf: round2(c), segId: (tripById(el('tripId').value)?.segments || []).length ? el('segId').value : '', method: el('method').value, party: el('party').value.trim(), note: el('note').value.trim()
       };
       if (curv !== 'CHF' && rec.rate) S.settings.rates[curv] = rec.rate;
-      if (old && (old.date !== rec.date || old.status !== rec.status)) delete old.ord; // neues Datum/Status: wieder nach Datum einreihen
+      if (old && (old.date !== rec.date || old.status !== rec.status || (old.evt || '') !== rec.evt)) delete old.ord; // neues Datum/Status: wieder nach Datum einreihen
       if (old) Object.assign(old, rec); else { S.entries.push(rec); placeNew(rec); }
       save(); closeSheet(); render(); toast('Gespeichert');
     });
@@ -872,8 +876,8 @@ function importJSON() {
   });
 }
 async function exportCSV() {
-  const head = ['Reise', 'Teilabschnitt', 'Datum', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
-  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.type === 'eingang' ? 'Eingang' : 'Ausgabe', e.status === 'geplant' ? 'geplant' : 'bezahlt', e.text, e.cat, e.method, e.party, e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
+  const head = ['Reise', 'Teilabschnitt', 'Datum', 'Ereignis', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
+  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.evt ? fmtDate(e.evt) : '', e.type === 'eingang' ? 'Eingang' : 'Ausgabe', e.status === 'geplant' ? 'geplant' : 'bezahlt', e.text, e.cat, e.method, e.party, e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
   await saveFile(`Ferienbudget-Buchungen-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'));
 }
 async function exportTripsCSV() {
@@ -1047,6 +1051,12 @@ document.addEventListener('change', ev => {
     if (arr.length) { S.settings[t.dataset.list] = [...new Set(arr)]; save(); toast('Gespeichert'); }
   }
   if (t.hasAttribute?.('data-theme')) { S.settings.theme = t.value; save(); applyTheme(); }
+  if (t.hasAttribute?.('data-sortby')) {
+    S.settings.sortBy = t.value;
+    const n = S.entries.filter(e => typeof e.ord === 'number').length;
+    S.entries.forEach(e => delete e.ord); // manuelle Reihenfolge bezog sich auf die alte Sortierung
+    save(); toast(n ? 'Gespeichert · manuelle Reihenfolge zurückgesetzt' : 'Gespeichert');
+  }
   if (t.hasAttribute?.('data-newpos')) { S.settings.newPos = t.value; save(); toast('Gespeichert'); }
   if (t.hasAttribute?.('data-onelist')) { S.settings.oneList = t.value === '1'; save(); toast('Gespeichert'); }
 });
