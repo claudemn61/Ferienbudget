@@ -802,6 +802,7 @@ function applySeedEntries() {
     done.push(p.key); n++;
   }
   n += applySeedDetail();
+  n += applySeedFixes();
   if (n) save();
   return n;
 }
@@ -835,6 +836,35 @@ function applySeedDetail() {
       n++;
     }
     if (d.notes) t.notes = t.notes ? t.notes + '\n' + d.notes.replace(/ \| /g, '\n') : d.notes.replace(/ \| /g, '\n');
+  }
+  return n;
+}
+/* Korrekturen: Notizzeilen entfernen, leere Abschnitte entfernen, geplante Buchungen ohne Preis ergänzen */
+function applySeedFixes() {
+  if (typeof SEED_FIXES === 'undefined') return 0;
+  const done = S.settings.seededKeys || (S.settings.seededKeys = []);
+  let n = 0;
+  for (const f of SEED_FIXES) {
+    if (done.includes(f.key)) continue;
+    const t = S.trips.find(x => x.name === f.trip);
+    if (!t) continue;
+    if (t.notes && f.dropNotes) t.notes = t.notes.split('\n').filter(l => !f.dropNotes.some(d => l.startsWith(d))).join('\n').trim();
+    for (const nm of f.dropSegs || []) {
+      const sg = (t.segments || []).find(x => x.name === nm);
+      if (sg && !S.entries.some(e => e.segId === sg.id)) t.segments = t.segments.filter(x => x !== sg);
+    }
+    for (const a of f.add || []) {
+      if (S.entries.some(e => e.tripId === t.id && e.text === a.text)) continue;
+      let segId = '';
+      if (a.seg) {
+        t.segments = t.segments || [];
+        let sg = t.segments.find(x => x.name === a.seg);
+        if (!sg) { sg = { id: uid(), name: a.seg, start: '', end: '' }; t.segments.push(sg); }
+        segId = sg.id;
+      }
+      S.entries.push({ id: uid(), tripId: t.id, segId, type: 'ausgabe', status: 'geplant', date: a.date, text: a.text, cat: a.cat || '', cur: 'CHF', fx: 0, rate: 0, chf: 0, method: '', party: '', note: a.note || '' });
+    }
+    done.push(f.key); n++;
   }
   return n;
 }
