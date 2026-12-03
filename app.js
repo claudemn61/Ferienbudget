@@ -253,6 +253,17 @@ function entryRow(e, showTrip = true) {
 }
 
 /* Manuelle Reihenfolge: Schlüssel = e.ord, sonst Tagesnummer des Datums (neue Buchungen reihen sich nach Datum ein) */
+/* Neue Buchung oben oder unten in ihrer Liste einreihen (Einstellung «Neue Buchungen»); 'date' = nach Datum */
+function placeNew(e) {
+  const pos = S.settings.newPos || 'date';
+  if (pos === 'date') return;
+  const { plan, done, all } = splitLists(S.entries.filter(x => x.tripId === e.tripId && x !== e));
+  const L = S.settings.oneList ? all : e.status === 'geplant' ? plan : done;
+  if (!L.length) return;
+  const asc = L === plan, ks = L.map(ordKey), lo = Math.min(...ks), hi = Math.max(...ks);
+  const top = pos === 'top';
+  e.ord = asc ? (top ? lo - 1 : hi + 1) : (top ? hi + 1 : lo - 1);
+}
 const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(e.date) / 864e5);
 function splitLists(es) {
   const cmp = (a, b) => ordKey(a) - ordKey(b); // stabil: gleiche Daten bleiben in Erfassungsreihenfolge
@@ -578,7 +589,8 @@ function viewSettings() {
       <label>Zahlungsmittel<textarea class="lines" data-list="methods">${esc(s.methods.join('\n'))}</textarea></label>
       <label>Währungen (Kürzel)<textarea class="lines" data-list="currencies">${esc(s.currencies.join('\n'))}</textarea></label></div>
     <h2>Darstellung</h2><div class="card"><label style="margin-top:0">Design<select data-theme>${opts([['auto', 'Automatisch (System)'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme)}</select></label>
-      <label>Buchungsliste (Details)<select data-onelist>${opts([['0', 'Getrennt: Geplant und Erfolgt'], ['1', 'Eine Liste: bezahlt grün, offen rot']], s.oneList ? '1' : '0')}</select></label></div>
+      <label>Buchungsliste (Details)<select data-onelist>${opts([['0', 'Getrennt: Geplant und Erfolgt'], ['1', 'Eine Liste: bezahlt grün, offen rot']], s.oneList ? '1' : '0')}</select></label>
+      <label>Neue Buchungen einfügen<select data-newpos>${opts([['date', 'Nach Datum einreihen'], ['top', 'Oben in der Liste'], ['bottom', 'Unten in der Liste']], s.newPos || 'date')}</select></label></div>
     <h2>Gefahrenzone</h2><div class="card"><button class="btn danger block" data-act="wipe">Alle Daten löschen</button></div>
     <p class="ver">Ferienbudget v${APP_VERSION} · ${S.trips.length} Reisen · ${S.entries.length} Buchungen</p>`;
   return { title: 'Einstellungen', html: h, back: '#/trips' };
@@ -737,7 +749,7 @@ function openEntry(id, preset = {}) {
       };
       if (curv !== 'CHF' && rec.rate) S.settings.rates[curv] = rec.rate;
       if (old && (old.date !== rec.date || old.status !== rec.status)) delete old.ord; // neues Datum/Status: wieder nach Datum einreihen
-      if (old) Object.assign(old, rec); else S.entries.push(rec);
+      if (old) Object.assign(old, rec); else { S.entries.push(rec); placeNew(rec); }
       save(); closeSheet(); render(); toast('Gespeichert');
     });
     el('text').focus();
@@ -1024,6 +1036,7 @@ document.addEventListener('change', ev => {
     if (arr.length) { S.settings[t.dataset.list] = [...new Set(arr)]; save(); toast('Gespeichert'); }
   }
   if (t.hasAttribute?.('data-theme')) { S.settings.theme = t.value; save(); applyTheme(); }
+  if (t.hasAttribute?.('data-newpos')) { S.settings.newPos = t.value; save(); toast('Gespeichert'); }
   if (t.hasAttribute?.('data-onelist')) { S.settings.oneList = t.value === '1'; save(); toast('Gespeichert'); }
 });
 
