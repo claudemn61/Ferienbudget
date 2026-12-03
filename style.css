@@ -114,6 +114,7 @@ button, .btn { font: inherit; }
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .btn.paybtn { color: #ffd60a; } }
 :root[data-theme="dark"] .btn.paybtn { color: #ffd60a; }
 .segn { color: var(--bad); font-weight: 600; }
+.evt { color: var(--text); }
 /* Zahlungsart-Farben */
 .row.m-claude { --mc: #7ed957; } .row.m-bea { --mc: #6ec1ff; } .row.m-visa { --mc: #ffd60a; } .row.m-bar { --mc: #ff9f0a; } .row.m-rech { --mc: #2ec4b6; }
 .row[class*=" m-"] { box-shadow: inset 5px 0 0 var(--mc); }
