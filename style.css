@@ -156,10 +156,12 @@ input[type=date] { min-height: 42px; }
 .filters .wide { grid-column: 1 / -1; }
 .filters input, .filters select { margin: 0; }
 /* Details: Filter kompakter (Schrift bleibt 16px, sonst zoomt iOS) */
-.dfilt .seg { padding: 2px; }
-.dfilt .seg span { padding: 2px 4px; font-size: 14px; }
+/* gleiche Höhe wie die Kacheln (38px) */
+.dfilt .seg { padding: 3px; height: 38px; }
+.dfilt .seg label { display: flex; }
+.dfilt .seg span { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 4px; font-size: 14px; }
 .dfilt .filters { gap: 5px; }
-.dfilt input, .dfilt select { padding-top: 3px; padding-bottom: 3px; line-height: 1.25; }
+.dfilt input:not([type=radio]), .dfilt select { height: 38px; min-height: 38px; padding-top: 0; padding-bottom: 0; line-height: 1.25; }
 
 /* Sheet */
 .sheet-bg { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
@@ -203,6 +205,9 @@ textarea.lines { min-height: 120px; font-size: 16px; } /* < 16px löst auf iOS A
 .row.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .segrow { border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px 10px; margin-top: 10px; }
 .segrow input.sn { margin-top: 8px; }
+.ordrow { cursor: default; }
+.ordbtns { display: flex; gap: 6px; flex: none; }
+.ordbtns .btn[disabled] { opacity: .3; }
 .segbtns { display: flex; gap: 8px; margin-top: 8px; }
 .segbtns [data-rmseg] { margin-left: auto; }
 #segs .segrow:first-child [data-mvseg="-1"], #segs .segrow:last-child [data-mvseg="1"] { visibility: hidden; }
