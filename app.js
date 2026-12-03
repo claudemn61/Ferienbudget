@@ -745,6 +745,7 @@ function openEntry(id, preset = {}) {
         el('rate').value = S.settings.rates[el('cur').value] || '';
         recalcChf(); loadRate(false);
       }
+      if (ev.target.name === 'date' && el('cur').value !== 'CHF') loadRate(false); // neues Datum: Kurs dieses Tages
       sync();
     });
     f.addEventListener('input', ev => {
@@ -824,16 +825,32 @@ function openTrip(id) {
 
 function openPay(id) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
-  const inc = e.type === 'eingang';
+  const inc = e.type === 'eingang', fxp = e.cur && e.cur !== 'CHF' && e.fx > 0; // Fremdwährung: Kurs vom Zahltag
+  let rate = 0;
   sheet(`<form id="pf"><h2>${inc ? 'Eingang bestätigen' : 'Als bezahlt markieren'}</h2>
     <p class="muted" style="margin:0">${esc(e.text || e.cat || '')}${e.chf ? ` · <b>${chf(e.chf)}</b>` : ''}</p>
     ${e.chf ? '' : '<label>Betrag CHF<input name="chf" inputmode="decimal" required></label>'}
     <label>${inc ? 'Eingegangen am' : 'Bezahlt am'}<input type="date" name="date" value="${today()}" required></label>
+    ${fxp ? `<p class="muted small" id="pfx" style="margin:8px 0 0">${esc(e.cur)} ${nf2.format(e.fx)} · Kurs wird geladen …</p>` : ''}
     <label>Zahlungsmittel<select name="method">${opts(S.settings.methods, e.method, '–')}</select></label>
     <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Bestätigen</button></div></form>`, sh => {
-    $('#pf', sh).addEventListener('submit', ev => {
+    const pf = $('#pf', sh);
+    const load = async () => {
+      if (!fxp) return;
+      const d = pf.elements.date.value, info = $('#pfx', sh); rate = 0;
+      info.textContent = `${e.cur} ${nf2.format(e.fx)} · Kurs wird geladen …`;
+      try {
+        const r = await fetchRate(e.cur, d);
+        if (pf.elements.date.value !== d) return;
+        rate = +r.toPrecision(6);
+        info.textContent = `${e.cur} ${nf2.format(e.fx)} × ${rate} (EZB) = ${chf(e.fx * rate)} · bisher ${chf(e.chf)}`;
+      } catch { info.textContent = `${e.cur} ${nf2.format(e.fx)} · Kurs nicht verfügbar, bisheriger Betrag ${chf(e.chf)} bleibt`; }
+    };
+    pf.elements.date.addEventListener('change', load); load();
+    pf.addEventListener('submit', ev => {
       ev.preventDefault();
       const f = ev.target.elements;
+      if (fxp && rate > 0) { e.rate = rate; e.chf = round2(e.fx * rate); S.settings.rates[e.cur] = rate; }
       if (f.chf) { const c = num(f.chf.value); if (!(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; } e.chf = round2(c); }
       e.status = 'bezahlt'; e.date = f.date.value; e.method = f.method.value; delete e.ord;
       save(); closeSheet(); render(); toast(inc ? 'Eingang verbucht' : 'Als bezahlt verbucht');
