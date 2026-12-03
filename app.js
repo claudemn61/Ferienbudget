@@ -745,10 +745,12 @@ function openEntry(id, preset = {}) {
         el('rate').value = S.settings.rates[el('cur').value] || '';
         recalcChf(); loadRate(false);
       }
-      if (ev.target.name === 'date' && el('cur').value !== 'CHF') loadRate(false); // neues Datum: Kurs dieses Tages
+      if (ev.target.name === 'date' && el('cur').value !== 'CHF' && !manual) loadRate(false); // neues Datum: Kurs dieses Tages (nicht, wenn von Hand erfasst)
       sync();
     });
+    let manual = false; // Kurs oder CHF von Hand geändert (z. B. Bankkurs)
     f.addEventListener('input', ev => {
+      if (ev.target.name === 'rate' || ev.target.name === 'chf') manual = true;
       if (ev.target.name === 'fx' || ev.target.name === 'rate') recalcChf();
       if (ev.target.name === 'chf') { const a = num(el('fx').value), c = num(el('chf').value); if (a > 0 && c > 0) el('rate').value = +(c / a).toPrecision(6); }
     });
@@ -829,28 +831,43 @@ function openPay(id) {
   let rate = 0;
   sheet(`<form id="pf"><h2>${inc ? 'Eingang bestätigen' : 'Als bezahlt markieren'}</h2>
     <p class="muted" style="margin:0">${esc(e.text || e.cat || '')}${e.chf ? ` · <b>${chf(e.chf)}</b>` : ''}</p>
-    ${e.chf ? '' : '<label>Betrag CHF<input name="chf" inputmode="decimal" required></label>'}
+    ${e.chf || fxp ? '' : '<label>Betrag CHF<input name="chf" inputmode="decimal" required></label>'}
     <label>${inc ? 'Eingegangen am' : 'Bezahlt am'}<input type="date" name="date" value="${today()}" required></label>
-    ${fxp ? `<p class="muted small" id="pfx" style="margin:8px 0 0">${esc(e.cur)} ${nf2.format(e.fx)} · Kurs wird geladen …</p>` : ''}
+    ${fxp ? `<div class="grid2"><label>Kurs (CHF je 1 ${esc(e.cur)})<input name="prate" inputmode="decimal" value="${e.rate || ''}" required></label>
+      <label>Betrag CHF<input name="pchf" inputmode="decimal" value="${e.chf || ''}" required></label></div>
+      <p class="muted small" id="pfx" style="margin:6px 0 0">${esc(e.cur)} ${nf2.format(e.fx)} · Kurs wird geladen …</p>` : ''}
     <label>Zahlungsmittel<select name="method">${opts(S.settings.methods, e.method, '–')}</select></label>
     <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Bestätigen</button></div></form>`, sh => {
     const pf = $('#pf', sh);
+    let manual = false; // Bankkurs von Hand: nicht mehr überschreiben
+    const P = pf.elements;
     const load = async () => {
-      if (!fxp) return;
-      const d = pf.elements.date.value, info = $('#pfx', sh); rate = 0;
+      if (!fxp || manual) return;
+      const d = P.date.value, info = $('#pfx', sh);
       info.textContent = `${e.cur} ${nf2.format(e.fx)} · Kurs wird geladen …`;
       try {
         const r = await fetchRate(e.cur, d);
-        if (pf.elements.date.value !== d) return;
+        if (P.date.value !== d || manual) return;
         rate = +r.toPrecision(6);
-        info.textContent = `${e.cur} ${nf2.format(e.fx)} × ${rate} (EZB) = ${chf(e.fx * rate)} · bisher ${chf(e.chf)}`;
-      } catch { info.textContent = `${e.cur} ${nf2.format(e.fx)} · Kurs nicht verfügbar, bisheriger Betrag ${chf(e.chf)} bleibt`; }
+        P.prate.value = rate; P.pchf.value = round2(e.fx * rate);
+        info.textContent = `${e.cur} ${nf2.format(e.fx)} · EZB-Kurs vom ${fmtDate(d)} · bisher ${chf(e.chf)} · Kurs oder CHF anpassbar (z. B. Bankkurs)`;
+      } catch { info.textContent = `${e.cur} ${nf2.format(e.fx)} · EZB-Kurs nicht verfügbar · Kurs oder CHF von Hand anpassen`; }
     };
-    pf.elements.date.addEventListener('change', load); load();
+    if (fxp) pf.addEventListener('input', ev => {
+      const n = ev.target.name; if (n !== 'prate' && n !== 'pchf') return;
+      manual = true; $('#pfx', sh).textContent = `${e.cur} ${nf2.format(e.fx)} · Kurs von Hand`;
+      if (n === 'prate') { const k = num(P.prate.value); if (k > 0) P.pchf.value = round2(e.fx * k); }
+      else { const c = num(P.pchf.value); if (c > 0) P.prate.value = +(c / e.fx).toPrecision(6); }
+    });
+    P.date.addEventListener('change', load); load();
     pf.addEventListener('submit', ev => {
       ev.preventDefault();
       const f = ev.target.elements;
-      if (fxp && rate > 0) { e.rate = rate; e.chf = round2(e.fx * rate); S.settings.rates[e.cur] = rate; }
+      if (fxp) {
+        const k = num(f.prate.value), c = num(f.pchf.value);
+        if (!(k > 0) || !(c > 0)) { toast('Bitte Kurs und Betrag in CHF prüfen'); return; }
+        e.rate = k; e.chf = round2(c); S.settings.rates[e.cur] = k;
+      }
       if (f.chf) { const c = num(f.chf.value); if (!(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; } e.chf = round2(c); }
       e.status = 'bezahlt'; e.date = f.date.value; e.method = f.method.value; delete e.ord;
       save(); closeSheet(); render(); toast(inc ? 'Eingang verbucht' : 'Als bezahlt verbucht');
