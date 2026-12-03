@@ -699,8 +699,8 @@ function openEntry(id, preset = {}) {
     <label id="seglab" class="${(tripById(e.tripId)?.segments || []).length ? '' : 'hide'}">Teilabschnitt<select name="segId">${segOptsHTML(e.tripId, e.segId)}</select></label>
     <label>Bezeichnung<input name="text" value="${esc(e.text || '')}" placeholder="z. B. Anzahlung Hotel"></label>
     <div class="grid2"><label>Kategorie<select name="cat">${opts(S.settings.categories, e.cat, '–')}</select></label>
-    <label><span id="dlabel">Datum</span><input type="date" name="date" value="${esc(e.date)}" required></label></div>
-    <label>Ereignis am <span class="muted small">(bei Dauer Beginn, optional)</span><input type="date" name="evt" value="${esc(e.evt || '')}"></label>
+    <label><span id="dlabel">Datum</span><input type="date" name="date" value="${esc(e.date)}" min="2000-01-01" max="2099-12-31" required></label></div>
+    <label>Ereignis am <span class="muted small">(bei Dauer Beginn, optional)</span><input type="date" name="evt" value="${esc(e.evt || '')}" min="2000-01-01" max="2099-12-31"></label>
     <div class="grid2"><label>Währung<select name="cur">${opts(curs, cur)}</select></label>
     <label class="fxr">Betrag (Fremdwährung)<input name="fx" inputmode="decimal" value="${e.fx ? e.fx : ''}"></label></div>
     <div class="grid2"><label class="fxr">Kurs (CHF je 1)<input name="rate" inputmode="decimal" value="${e.rate ? e.rate : ''}"></label>
@@ -758,6 +758,8 @@ function openEntry(id, preset = {}) {
     sync();
     f.addEventListener('submit', ev => {
       ev.preventDefault();
+      const badYear = v => v && !/^20\d\d-/.test(v); // Tippfehler wie 0027 statt 2027 abfangen
+      if (badYear(el('date').value) || badYear(el('evt').value)) { toast('Bitte das Jahr prüfen (2000–2099)'); return; }
       const planned = f.elements.status.value === 'geplant', raw = el('chf').value.trim();
       const c = planned && !raw ? 0 : num(el('chf').value);
       if (planned ? !(c >= 0) : !(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; }
@@ -996,6 +998,11 @@ function applySeedFixes() {
   for (const f of SEED_FIXES) {
     if (done.includes(f.key)) continue;
     if (f.renameMethods) { renameMethods(); done.push(f.key); n++; continue; }
+    if (f.fixYears) { // zweistellige Jahre (z. B. 0027) → 2027
+      const fix = v => (/^00\d\d-/.test(v || '') ? '20' + v.slice(2) : v);
+      S.entries.forEach(e => { e.date = fix(e.date); if (e.evt) e.evt = fix(e.evt); });
+      done.push(f.key); n++; continue;
+    }
     const t = S.trips.find(x => x.name === f.trip);
     if (!t) continue;
     if (t.notes && f.dropNotes) t.notes = t.notes.split('\n').filter(l => !f.dropNotes.some(d => l.startsWith(d))).join('\n').trim();
