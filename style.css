@@ -192,3 +192,6 @@ textarea.lines { min-height: 120px; font-size: 14px; }
 .row.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .segrow { border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px 10px; margin-top: 10px; }
 .segrow input.sn { margin-top: 8px; }
+.segbtns { display: flex; gap: 8px; margin-top: 8px; }
+.segbtns [data-rmseg] { margin-left: auto; }
+#segs .segrow:first-child [data-mvseg="-1"], #segs .segrow:last-child [data-mvseg="1"] { visibility: hidden; }

@@ -679,7 +679,8 @@ function openEntry(id, preset = {}) {
 
 const segRowHTML = s => `<div class="segrow" data-id="${esc(s.id)}"><input class="sn" placeholder="Name, z. B. Philippinen" value="${esc(s.name || '')}">
   <div class="grid2"><label>Von<input type="date" class="ss" value="${esc(s.start || '')}"></label><label>Bis<input type="date" class="se" value="${esc(s.end || '')}"></label></div>
-  <button type="button" class="btn danger small" data-rmseg style="margin-top:8px">Entfernen</button></div>`;
+  <div class="segbtns"><button type="button" class="btn sec small" data-mvseg="-1" aria-label="Nach oben">▲</button><button type="button" class="btn sec small" data-mvseg="1" aria-label="Nach unten">▼</button>
+  <button type="button" class="btn danger small" data-rmseg>Entfernen</button></div></div>`;
 
 function openTrip(id) {
   const old = id ? tripById(id) : null;
@@ -700,7 +701,14 @@ function openTrip(id) {
     ${old ? `<div class="btns"><button type="button" class="btn danger" data-act="del-trip" data-id="${old.id}">Reise löschen</button></div>` : ''}</form>`, sh => {
     const f = $('#tf', sh);
     $('#addseg', f).onclick = () => { $('#segs', f).insertAdjacentHTML('beforeend', segRowHTML({ id: uid() })); $$('.sn', f).pop().focus(); };
-    f.addEventListener('click', ev => { const b = ev.target.closest('[data-rmseg]'); if (b) b.closest('.segrow').remove(); });
+    f.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-rmseg]'); if (b) { b.closest('.segrow').remove(); return; }
+      const m = ev.target.closest('[data-mvseg]'); if (!m) return;
+      const r = m.closest('.segrow'), up = m.dataset.mvseg === '-1', o = up ? r.previousElementSibling : r.nextElementSibling;
+      if (!o) return;
+      up ? o.before(r) : o.after(r);
+      m.focus(); r.scrollIntoView({ block: 'nearest' });
+    });
     f.addEventListener('submit', ev => {
       ev.preventDefault();
       const g = n => f.elements[n]?.value ?? '';
