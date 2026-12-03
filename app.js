@@ -250,6 +250,35 @@ function entryRow(e, showTrip = true) {
     <div class="row-sub">${fx}${fmtDate(e.date)}${tag}</div></div></li>`;
 }
 
+/* Manuelle Reihenfolge: Schlüssel = e.ord, sonst Tagesnummer des Datums (neue Buchungen reihen sich nach Datum ein) */
+const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(e.date) / 864e5);
+function splitLists(es) {
+  const cmp = (a, b) => ordKey(a) - ordKey(b); // stabil: gleiche Daten bleiben in Erfassungsreihenfolge
+  return { plan: es.filter(e => e.status === 'geplant').sort(cmp), done: es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a)) };
+}
+function moveEntry(id, dir) {
+  const e = S.entries.find(x => x.id === id); if (!e) return;
+  const { plan, done } = splitLists(filteredEntries());
+  const L = e.status === 'geplant' ? plan : done, asc = L === plan, i = L.indexOf(e), j = i + dir;
+  if (i < 0 || j < 0 || j >= L.length) return;
+  // Schlüssel eindeutig machen (gleiche Daten), Reihenfolge bleibt erhalten
+  let prev = null;
+  for (const x of L) {
+    let k = ordKey(x);
+    if (prev !== null && (asc ? k <= prev : k >= prev)) k = prev + (asc ? 1e-4 : -1e-4);
+    if (k !== ordKey(x)) x.ord = k;
+    prev = k;
+  }
+  const o = L[j], ka = ordKey(e), kb = ordKey(o);
+  e.ord = kb; o.ord = ka;
+  save(); render();
+}
+function orderRow(e, showTrip, i, n) {
+  const t = tripById(e.tripId);
+  const meta = [showTrip && t ? t.name : '', fmtDate(e.date)].filter(Boolean).map(esc).join(' · ');
+  return `<li class="row ordrow"><div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
+    <div class="ordbtns"><button class="btn sec small" data-act="mv" data-dir="-1" data-id="${e.id}" aria-label="Nach oben"${i ? '' : ' disabled'}>▲</button><button class="btn sec small" data-act="mv" data-dir="1" data-id="${e.id}" aria-label="Nach unten"${i < n - 1 ? '' : ' disabled'}>▼</button></div></li>`;
+}
 function dueRow(e, showTrip = true) {
   const t = tripById(e.tripId);
   const meta = [showTrip && t ? t.name : '', segById(t, e.segId)?.name, e.cat, e.method, e.party].filter(Boolean).map(esc).join(' · ');
@@ -393,19 +422,18 @@ function filteredEntries() {
 function entriesListHTML() {
   const es = filteredEntries(), showTrip = !curTrip();
   if (!es.length) return '<div class="card empty">Keine Buchungen gefunden.</div>';
-  const plan = es.filter(e => e.status === 'geplant').sort((a, b) => a.date.localeCompare(b.date));
-  const done = es.filter(e => e.status !== 'geplant').sort((a, b) => b.date.localeCompare(a.date));
+  const { plan, done } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
+  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small" data-act="order">${F.order ? 'Fertig' : '↕︎ Reihenfolge'}</button>`;
   let h = '';
   if (plan.length) {
-    h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span>
-      <button class="btn sec small" data-act="ics">Kalender (.ics)</button></div>
-      <div class="card tight"><ul class="list">${plan.map(e => dueRow(e, showTrip)).join('')}</ul></div>`;
+    h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span>${orderBtn}</div>
+      <div class="card tight"><ul class="list">${plan.map((e, i) => F.order ? orderRow(e, showTrip, i, plan.length) : dueRow(e, showTrip)).join('')}</ul></div>`;
   }
   if (done.length) {
-    h += `<h2>Erfolgt (${done.length})</h2><p class="muted small" style="margin:0 4px 8px">Ausgaben ${chf(sum(done))} · Eingänge ${chf(inc(done))}</p>
-      <div class="card tight"><ul class="list">${done.slice(0, F.limit).map(e => entryRow(e, showTrip)).join('')}</ul></div>
+    h += `<h2>Erfolgt (${done.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(done))} · Eingänge ${chf(inc(done))}</span>${orderBtn}</div>
+      <div class="card tight"><ul class="list">${done.slice(0, F.limit).map((e, i) => F.order ? orderRow(e, showTrip, i, Math.min(done.length, F.limit)) : entryRow(e, showTrip)).join('')}</ul></div>
       ${done.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${done.length - F.limit})</button>` : ''}`;
   }
   return h;
@@ -677,6 +705,7 @@ function openEntry(id, preset = {}) {
         chf: round2(c), segId: (tripById(el('tripId').value)?.segments || []).length ? el('segId').value : '', method: el('method').value, party: el('party').value.trim(), note: el('note').value.trim()
       };
       if (curv !== 'CHF' && rec.rate) S.settings.rates[curv] = rec.rate;
+      if (old && (old.date !== rec.date || old.status !== rec.status)) delete old.ord; // neues Datum/Status: wieder nach Datum einreihen
       if (old) Object.assign(old, rec); else S.entries.push(rec);
       save(); closeSheet(); render(); toast('Gespeichert');
     });
@@ -745,7 +774,7 @@ function openPay(id) {
       ev.preventDefault();
       const f = ev.target.elements;
       if (f.chf) { const c = num(f.chf.value); if (!(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; } e.chf = round2(c); }
-      e.status = 'bezahlt'; e.date = f.date.value; e.method = f.method.value;
+      e.status = 'bezahlt'; e.date = f.date.value; e.method = f.method.value; delete e.ord;
       save(); closeSheet(); render(); toast(inc ? 'Eingang verbucht' : 'Als bezahlt verbucht');
     });
   });
@@ -906,21 +935,6 @@ function importSummary() {
   });
 }
 
-function makeICS() {
-  const esc2 = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ferienbudget//DE', 'CALSCALE:GREGORIAN'];
-  for (const e of dueEntries()) {
-    const d = e.date.replace(/-/g, ''), t = tripById(e.tripId);
-    L.push('BEGIN:VEVENT', `UID:${e.id}@ferienbudget`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(e.date, 1).replace(/-/g, '')}`,
-      `SUMMARY:${esc2((e.type === 'eingang' ? 'Eingang: ' : 'Zahlung: ') + (e.text || e.cat) + ' (' + (e.chf ? chf(e.chf) : 'Preis offen') + ')')}`,
-      `DESCRIPTION:${esc2([t?.name, e.party, e.method, e.note].filter(Boolean).join(' · '))}`,
-      'BEGIN:VALARM', 'TRIGGER:-P2D', 'ACTION:DISPLAY', 'DESCRIPTION:Zahlung fällig', 'END:VALARM', 'END:VEVENT');
-  }
-  L.push('END:VCALENDAR');
-  return L.join('\r\n');
-}
-
 /* =========================================================
    Events
    ========================================================= */
@@ -931,6 +945,8 @@ const actions = {
   'edit-entry': el => openEntry(el.dataset.id),
   pay: el => openPay(el.dataset.id),
   dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
+  mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
+  order: () => { F.order = !F.order; render(); },
   'del-entry': el => { if (confirm('Buchung löschen?')) { S.entries = S.entries.filter(e => e.id !== el.dataset.id); save(); closeSheet(); render(); toast('Gelöscht'); } },
   'seg-filter': el => { F.seg = el.dataset.id; F.limit = 100; render(); },
   'open-due': () => { setCurrentTrip(''); F.status = 'geplant'; nav('#/details'); render(); },
@@ -945,7 +961,6 @@ const actions = {
   'export-json': exportJSON, 'import-json': importJSON,
   'export-csv': exportCSV, 'export-trips-csv': exportTripsCSV, 'import-summary': importSummary,
   'load-seed': () => addTrips(SEED_TRIPS),
-  ics: async () => { if (!dueEntries().length) return toast('Keine Termine'); await saveFile('Ferienbudget-Termine.ics', 'text/calendar;charset=utf-8', makeICS()); },
   wipe: async () => {
     if (!confirm('Wirklich ALLE Reisen und Buchungen löschen?')) return;
     if (!confirm('Das kann nicht rückgängig gemacht werden. Backup erstellt?')) return;
