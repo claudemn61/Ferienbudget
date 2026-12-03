@@ -463,9 +463,9 @@ function viewDetails() {
   h += `<div class="dfilt"><div class="seg" style="margin:0 0 8px">${[['', 'Alle'], ['geplant', 'Geplant'], ['bezahlt', 'Erfolgt']].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <div class="filters">
     <input class="wide" type="search" placeholder="Suchen …" data-f="q" value="${esc(F.q)}">
-    <select data-f="cat">${opts(S.settings.categories, F.cat, 'Alle Kategorien')}</select>
-    <select data-f="method">${opts(S.settings.methods, F.method, 'Alle Zahlungsarten')}</select>
-    <select class="wide" data-f="type">${opts([['ausgabe', 'Nur Ausgaben'], ['eingang', 'Nur Eingänge']], F.type, 'Ausgaben + Eingänge')}</select>
+    <div class="f3"><select data-f="cat" aria-label="Kategorie">${opts(S.settings.categories, F.cat, 'Kategorien')}</select>
+    <select data-f="method" aria-label="Zahlungsart">${opts(S.settings.methods, F.method, 'Zahlung')}</select>
+    <select data-f="type" aria-label="Ausgaben und Eingänge">${opts([['ausgabe', 'Ausgaben'], ['eingang', 'Eingänge']], F.type, 'Aus + Ein')}</select></div>
   </div></div><div id="elist">${entriesListHTML()}</div>`;
   return { title: t ? t.name : 'Details', html: h };
 }

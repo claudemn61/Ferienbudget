@@ -161,6 +161,8 @@ input[type=date] { min-height: 42px; }
 .dfilt .seg label { display: flex; }
 .dfilt .seg span { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 4px; font-size: 14px; }
 .dfilt .filters { gap: 5px; }
+.dfilt .f3 { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.dfilt .f3 select { margin: 0; padding-left: 9px; padding-right: 20px; background-position: calc(100% - 12px) 55%, calc(100% - 7px) 55%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .dfilt input:not([type=radio]), .dfilt select { height: 38px; min-height: 38px; padding-top: 0; padding-bottom: 0; line-height: 1.25; }
 
 /* Sheet */
