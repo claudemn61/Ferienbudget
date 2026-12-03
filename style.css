@@ -110,6 +110,15 @@ button, .btn { font: inherit; }
 .btn.danger { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
 .btn.small { padding: 6px 11px; font-size: 14px; }
 .btn.recv { background: var(--c2); color: #fff; padding: 4px 9px; font-size: 13px; }
+.btn.paybtn { background: #ffd60a; color: #3a2f00; padding: 4px 9px; font-size: 13px; }
+.segn { color: var(--bad); font-weight: 600; }
+/* Zahlungsart-Farben */
+.row.m-claude { --mc: #7ed957; } .row.m-bea { --mc: #6ec1ff; } .row.m-visa { --mc: #ffd60a; } .row.m-bar { --mc: #ff9f0a; } .row.m-rech { --mc: #2ec4b6; }
+.row[class*=" m-"] { box-shadow: inset 5px 0 0 var(--mc); }
+@media (min-width: 700px) {
+  .row[class*=" m-"] { box-shadow: none; }
+  .row[class*=" m-"] .row-title::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--mc); margin-right: 8px; vertical-align: 1px; }
+}
 .btn.block { display: block; width: 100%; margin-top: 8px; }
 .btns { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .btns .btn { flex: 1; }

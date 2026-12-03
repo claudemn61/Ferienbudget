@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.1.2';
 
 /* =========================================================
    Hilfsfunktionen
@@ -239,14 +239,19 @@ function budgetBar(t, st) {
     <span class="${over ? 'neg' : 'muted'}">${over ? '▲ Über Budget: ' + chf(st.cost - b, false) : 'Rest ' + chf(b - st.cost, false)}</span></div>`;
 }
 
+/* Zahlungsart-Farbe (nur Ausgaben): iPhone = Balken links, iPad/Mac = Punkt vor der Bezeichnung */
+const methodKey = m => { const x = (m || '').toLowerCase(); return /rechnung|überweis/.test(x) ? 'rech' : /twint|\bbar\b/.test(x) ? 'bar' : /visa/.test(x) ? 'visa' : /\bbea\b/.test(x) ? 'bea' : /claude/.test(x) ? 'claude' : ''; };
+const mCls = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? ' m-' + k : ''; };
+/* Zeile 2: Teilabschnitt rot hervorgehoben */
+const metaHTML = (e, t, showTrip) => [showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || '')].filter(Boolean).join(' · ');
 /* Eine Liste: Bezahltes grün, Offenes rot hinterlegt */
 const stCls = e => S.settings.oneList ? (e.status === 'geplant' ? ' st-open' : ' st-paid') : '';
 function entryRow(e, showTrip = true) {
   const t = tripById(e.tripId);
-  const meta = [showTrip && t ? t.name : '', segById(t, e.segId)?.name, e.cat, e.method, e.party].filter(Boolean).map(esc).join(' · ');
+  const meta = metaHTML(e, t, showTrip);
   const fx = e.cur && e.cur !== 'CHF' && e.fx ? `${esc(e.cur)} ${nf2.format(e.fx)} · ` : '';
   const tag = e.status === 'geplant' ? ' ' + dueTag(e) : '';
-  return `<li class="row${stCls(e)}" data-act="edit-entry" data-id="${e.id}">
+  return `<li class="row${stCls(e)}${mCls(e)}" data-act="edit-entry" data-id="${e.id}">
     <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.type === 'eingang' ? '+' : ''}${chf(e.chf)}</div>
     <div class="row-sub">${fx}${fmtDate(e.date)}${tag}</div></div></li>`;
@@ -289,19 +294,19 @@ function moveEntry(id, dir) {
 function orderRow(e, showTrip, i, n) {
   const t = tripById(e.tripId);
   const meta = [showTrip && t ? t.name : '', fmtDate(e.date)].filter(Boolean).map(esc).join(' · ');
-  return `<li class="row ordrow${stCls(e)}"><div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
+  return `<li class="row ordrow${stCls(e)}${mCls(e)}"><div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
     <div class="ordbtns"><button class="btn sec small" data-act="mv" data-dir="-1" data-id="${e.id}" aria-label="Nach oben"${i ? '' : ' disabled'}>▲</button><button class="btn sec small" data-act="mv" data-dir="1" data-id="${e.id}" aria-label="Nach unten"${i < n - 1 ? '' : ' disabled'}>▼</button></div></li>`;
 }
 function dueRow(e, showTrip = true) {
   const t = tripById(e.tripId);
-  const meta = [showTrip && t ? t.name : '', segById(t, e.segId)?.name, e.cat, e.method, e.party].filter(Boolean).map(esc).join(' · ');
+  const meta = metaHTML(e, t, showTrip);
   const fx = e.cur && e.cur !== 'CHF' && e.fx ? `${esc(e.cur)} ${nf2.format(e.fx)} · ` : '';
-  return `<li class="row${stCls(e)}" data-act="edit-entry" data-id="${e.id}">
+  return `<li class="row${stCls(e)}${mCls(e)}" data-act="edit-entry" data-id="${e.id}">
     <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Zahlung')}</div>
     <div class="row-sub">${fmtDate(e.date)} ${dueTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">Preis offen</span>'}</div>
     <div class="row-sub">${fx}</div>
-    <button class="btn small ${e.type === 'eingang' ? 'recv' : 'sec'}" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'Erhalten' : 'Bezahlt'} ✓</button></div></li>`;
+    <button class="btn small ${e.type === 'eingang' ? 'recv' : 'paybtn'}" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'Erhalten' : 'Bezahlt'} ✓</button></div></li>`;
 }
 
 /* ---------- Diagramme (SVG/HTML, ohne Bibliothek) ---------- */
