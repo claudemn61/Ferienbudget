@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 /* =========================================================
    Hilfsfunktionen
@@ -335,7 +335,7 @@ function lineChart(es) {
    ========================================================= */
 const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100 };   // Reise = S.settings.currentTrip ('' = alle)
 const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay' };
-const METRICS = [['perDay', 'Pers. und Tag', 'Pro Tag'], ['perWeek', 'Pers. und Woche', 'Pro Woche'], ['perPers', 'Pers. total', 'Total']];
+const METRICS = [['perDay', 'Preis / Pers. und Tag', 'Tag/P.'], ['perWeek', 'Preis / Pers. und Woche', 'Woche/P.'], ['perPers', 'Preis / Pers. total', 'Total/P.'], ['cost', 'Kosten total', 'Total']];
 
 const curTrip = () => S.settings.currentTrip || '';
 function setCurrentTrip(id) { if ((id || '') !== curTrip()) F.seg = ''; S.settings.currentTrip = id || ''; save(); }
@@ -454,7 +454,7 @@ function statsTotal() {
   const years = Object.keys(byYear).sort().map(y => ({ label: y, value: byYear[y] }));
   if (years.length) h += `<h2>Kosten pro Jahr</h2><div class="card">${vbars(years)}</div>`;
   const mk = METRICS.some(([k]) => k === ST.metric) ? ST.metric : 'perDay', ml = METRICS.find(([k]) => k === mk)[1];
-  h += `<h2>Reisen nach Preis / ${ml}</h2><div class="card"><div class="seg" style="margin:0 0 12px">${METRICS.map(([v, , l]) => `<label><input type="radio" name="smetric" data-ch="metric" value="${v}"${mk === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+  h += `<h2>Reisen nach ${ml}</h2><div class="card"><div class="seg" style="margin:0 0 12px">${METRICS.map(([v, , l]) => `<label><input type="radio" name="smetric" data-ch="metric" value="${v}"${mk === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
     ${hbars(rows.filter(r => r[mk] > 0).sort((a, b) => b[mk] - a[mk]).map(r => ({ label: r.t.name, value: r[mk] })), i => chf(i.value, false))}</div>`;
   const exp = S.entries.filter(e => e.type === 'ausgabe');
   if (exp.length) {
@@ -982,14 +982,19 @@ document.addEventListener('change', ev => {
 
 $('#fab').onclick = () => openEntry(null);
 $('#gear').onclick = () => { nav('#/settings'); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
+$('#themebtn').onclick = () => { S.settings.theme = isDark() ? 'light' : 'dark'; save(); applyTheme(); render(); };
 $('#back').onclick = e => { nav(e.currentTarget.dataset.href || '#/trips'); };
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateBadge(); });
 
+const isDark = () => S.settings.theme === 'dark' || (S.settings.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 function applyTheme() {
   const t = S.settings.theme;
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  const b = $('#themebtn'), d = isDark();
+  if (b) { b.textContent = d ? '☀︎' : '☾'; b.setAttribute('aria-label', d ? 'Helle Darstellung' : 'Dunkle Darstellung'); }
 }
 
 /* =========================================================
