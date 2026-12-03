@@ -117,9 +117,10 @@ button, .btn { font: inherit; }
 /* Zahlungsart-Farben */
 .row.m-claude { --mc: #7ed957; } .row.m-bea { --mc: #6ec1ff; } .row.m-visa { --mc: #ffd60a; } .row.m-bar { --mc: #ff9f0a; } .row.m-rech { --mc: #2ec4b6; }
 .row[class*=" m-"] { box-shadow: inset 5px 0 0 var(--mc); }
+.micon { display: none; width: 18px; height: 18px; margin-right: 7px; vertical-align: -3px; fill: none; stroke: var(--mc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (min-width: 700px) {
   .row[class*=" m-"] { box-shadow: none; }
-  .row[class*=" m-"] .row-title::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--mc); margin-right: 8px; vertical-align: 1px; }
+  .micon { display: inline-block; }
 }
 .btn.block { display: block; width: 100%; margin-top: 8px; }
 .btns { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }

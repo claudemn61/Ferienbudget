@@ -242,6 +242,14 @@ function budgetBar(t, st) {
 /* Zahlungsart-Farbe (nur Ausgaben): iPhone = Balken links, iPad/Mac = Punkt vor der Bezeichnung */
 const methodKey = m => { const x = (m || '').toLowerCase(); return /rechnung|überweis/.test(x) ? 'rech' : /twint|\bbar\b/.test(x) ? 'bar' : /visa/.test(x) ? 'visa' : /\bbea\b/.test(x) ? 'bea' : /claude/.test(x) ? 'claude' : ''; };
 const mCls = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? ' m-' + k : ''; };
+/* iPad/Mac: kleines Symbol der Zahlungsart vor der Bezeichnung (Karte, Bargeld, Brief) */
+const M_ICONS = {
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6 15h4"/>',
+  cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M5.5 9.5v.01M18.5 14.5v.01"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>'
+};
+const mIcon = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; if (!k) return ''; const i = k === 'bar' ? 'cash' : k === 'rech' ? 'mail' : 'card';
+  return `<svg class="micon" viewBox="0 0 24 24" aria-hidden="true">${M_ICONS[i]}</svg>`; };
 /* Zeile 2: Teilabschnitt rot hervorgehoben */
 const metaHTML = (e, t, showTrip) => [showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || '')].filter(Boolean).join(' · ');
 /* Eine Liste: Bezahltes grün, Offenes rot hinterlegt */
@@ -252,7 +260,7 @@ function entryRow(e, showTrip = true) {
   const fx = e.cur && e.cur !== 'CHF' && e.fx ? `${esc(e.cur)} ${nf2.format(e.fx)} · ` : '';
   const tag = e.status === 'geplant' ? ' ' + dueTag(e) : '';
   return `<li class="row${stCls(e)}${mCls(e)}" data-act="edit-entry" data-id="${e.id}">
-    <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
+    <div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.type === 'eingang' ? '+' : ''}${chf(e.chf)}</div>
     <div class="row-sub">${fx}${fmtDate(e.date)}${tag}</div></div></li>`;
 }
@@ -294,7 +302,7 @@ function moveEntry(id, dir) {
 function orderRow(e, showTrip, i, n) {
   const t = tripById(e.tripId);
   const meta = [showTrip && t ? t.name : '', fmtDate(e.date)].filter(Boolean).map(esc).join(' · ');
-  return `<li class="row ordrow${stCls(e)}${mCls(e)}"><div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
+  return `<li class="row ordrow${stCls(e)}${mCls(e)}"><div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
     <div class="ordbtns"><button class="btn sec small" data-act="mv" data-dir="-1" data-id="${e.id}" aria-label="Nach oben"${i ? '' : ' disabled'}>▲</button><button class="btn sec small" data-act="mv" data-dir="1" data-id="${e.id}" aria-label="Nach unten"${i < n - 1 ? '' : ' disabled'}>▼</button></div></li>`;
 }
 function dueRow(e, showTrip = true) {
@@ -302,7 +310,7 @@ function dueRow(e, showTrip = true) {
   const meta = metaHTML(e, t, showTrip);
   const fx = e.cur && e.cur !== 'CHF' && e.fx ? `${esc(e.cur)} ${nf2.format(e.fx)} · ` : '';
   return `<li class="row${stCls(e)}${mCls(e)}" data-act="edit-entry" data-id="${e.id}">
-    <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Zahlung')}</div>
+    <div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Zahlung')}</div>
     <div class="row-sub">${fmtDate(e.date)} ${dueTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">Preis offen</span>'}</div>
     <div class="row-sub">${fx}</div>
