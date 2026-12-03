@@ -242,14 +242,9 @@ function budgetBar(t, st) {
 /* Zahlungsart-Farbe (nur Ausgaben): iPhone = Balken links, iPad/Mac = Punkt vor der Bezeichnung */
 const methodKey = m => { const x = (m || '').toLowerCase(); return /rechnung|überweis/.test(x) ? 'rech' : /twint|\bbar\b/.test(x) ? 'bar' : /visa/.test(x) ? 'visa' : /\bbea\b/.test(x) ? 'bea' : /claude/.test(x) ? 'claude' : ''; };
 const mCls = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? ' m-' + k : ''; };
-/* iPad/Mac: kleines Symbol der Zahlungsart vor der Bezeichnung (Karte, Bargeld, Brief) */
-const M_ICONS = {
-  card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6 15h4"/>',
-  cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M5.5 9.5v.01M18.5 14.5v.01"/>',
-  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>'
-};
-const mIcon = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; if (!k) return ''; const i = k === 'bar' ? 'cash' : k === 'rech' ? 'mail' : 'card';
-  return `<svg class="micon" viewBox="0 0 24 24" aria-hidden="true">${M_ICONS[i]}</svg>`; };
+/* iPad/Mac: kleines Emoji der Zahlungsart auf einem Plättchen in deren Farbe */
+const M_EMOJI = { claude: '💳', bea: '💳', visa: '💳', bar: '💵', rech: '✉️' };
+const mIcon = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? `<span class="micon" aria-hidden="true">${M_EMOJI[k]}</span>` : ''; };
 /* Zeile 2: Teilabschnitt rot hervorgehoben */
 const metaHTML = (e, t, showTrip) => [showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || '')].filter(Boolean).join(' · ');
 /* Eine Liste: Bezahltes grün, Offenes rot hinterlegt */
