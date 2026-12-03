@@ -243,7 +243,7 @@ function budgetBar(t, st) {
 const methodKey = m => { const x = (m || '').toLowerCase(); return /rechnung|überweis/.test(x) ? 'rech' : /twint|\bbar\b/.test(x) ? 'bar' : /visa/.test(x) ? 'visa' : /\bbea\b/.test(x) ? 'bea' : /claude/.test(x) ? 'claude' : ''; };
 const mCls = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? ' m-' + k : ''; };
 /* iPad/Mac: kleines Emoji der Zahlungsart auf einem Plättchen in deren Farbe */
-const M_EMOJI = { claude: '💳', bea: '💳', visa: '💳', bar: '💵', rech: '✉️' };
+const M_EMOJI = { claude: '💳', bea: '💳', visa: '💳', bar: '💸', rech: '✉️' };
 const mIcon = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? `<span class="micon" aria-hidden="true">${M_EMOJI[k]}</span>` : ''; };
 /* Zeile 2: Teilabschnitt rot hervorgehoben */
 const metaHTML = (e, t, showTrip) => [showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || '')].filter(Boolean).join(' · ');
