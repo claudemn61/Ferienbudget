@@ -257,7 +257,7 @@ function dueRow(e, showTrip = true) {
   return `<li class="row" data-act="edit-entry" data-id="${e.id}">
     <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Zahlung')}</div>
     <div class="row-sub">${fmtDate(e.date)} ${dueTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
-    <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.type === 'eingang' ? '+' : ''}${chf(e.chf)}</div>
+    <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">Preis offen</span>'}</div>
     <div class="row-sub">${fx}</div>
     <button class="btn small sec" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'Erhalten' : 'Bezahlt'} ✓</button></div></li>`;
 }
@@ -612,7 +612,7 @@ function openEntry(id, preset = {}) {
     <div class="grid2"><label>Währung<select name="cur">${opts(curs, cur)}</select></label>
     <label class="fxr">Betrag (Fremdwährung)<input name="fx" inputmode="decimal" value="${e.fx ? e.fx : ''}"></label></div>
     <div class="grid2"><label class="fxr">Kurs (CHF je 1)<input name="rate" inputmode="decimal" value="${e.rate ? e.rate : ''}"></label>
-    <label>Betrag CHF<input name="chf" inputmode="decimal" value="${e.chf ? e.chf : ''}" required></label></div>
+    <label><span id="chflabel">Betrag CHF</span><input name="chf" inputmode="decimal" value="${e.chf ? e.chf : ''}"></label></div>
     <div class="fxr" style="margin-top:8px"><button type="button" class="btn sec small" id="getrate">Kurs vom Datum laden</button> <span class="muted small" id="rateinfo"></span></div>
     <label>Zahlungsmittel<select name="method">${opts(S.settings.methods, e.method, '–')}</select></label>
     <label>Person / Gegenpartei<input name="party" list="parties" value="${esc(e.party || '')}" placeholder="z. B. Andrina, Hotel"></label>
@@ -626,6 +626,9 @@ function openEntry(id, preset = {}) {
       const fx = el('cur').value !== 'CHF';
       $$('.fxr', f).forEach(x => x.classList.toggle('hide', !fx));
       const t = f.elements.type.value, s = f.elements.status.value;
+      el('chf').required = s !== 'geplant';
+      $('#chflabel', f).textContent = s === 'geplant' ? 'Betrag CHF (optional)' : 'Betrag CHF';
+      el('chf').placeholder = s === 'geplant' ? 'noch offen' : '';
       $('#dlabel', f).textContent = t === 'eingang' ? (s === 'geplant' ? 'Erwartet am' : 'Eingang am') : (s === 'geplant' ? 'Fällig am' : 'Bezahlt am');
     };
     const loadRate = async manual => {
@@ -660,8 +663,9 @@ function openEntry(id, preset = {}) {
     sync();
     f.addEventListener('submit', ev => {
       ev.preventDefault();
-      const c = num(el('chf').value);
-      if (!(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; }
+      const planned = f.elements.status.value === 'geplant', raw = el('chf').value.trim();
+      const c = planned && !raw ? 0 : num(el('chf').value);
+      if (planned ? !(c >= 0) : !(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; }
       const curv = el('cur').value;
       const rec = {
         id: old?.id || uid(), tripId: el('tripId').value, type: f.elements.type.value, status: f.elements.status.value,
@@ -729,13 +733,15 @@ function openPay(id) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
   const inc = e.type === 'eingang';
   sheet(`<form id="pf"><h2>${inc ? 'Eingang bestätigen' : 'Als bezahlt markieren'}</h2>
-    <p class="muted" style="margin:0">${esc(e.text || e.cat || '')} · <b>${chf(e.chf)}</b></p>
+    <p class="muted" style="margin:0">${esc(e.text || e.cat || '')}${e.chf ? ` · <b>${chf(e.chf)}</b>` : ''}</p>
+    ${e.chf ? '' : '<label>Betrag CHF<input name="chf" inputmode="decimal" required></label>'}
     <label>${inc ? 'Eingegangen am' : 'Bezahlt am'}<input type="date" name="date" value="${today()}" required></label>
     <label>Zahlungsmittel<select name="method">${opts(S.settings.methods, e.method, '–')}</select></label>
     <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Bestätigen</button></div></form>`, sh => {
     $('#pf', sh).addEventListener('submit', ev => {
       ev.preventDefault();
       const f = ev.target.elements;
+      if (f.chf) { const c = num(f.chf.value); if (!(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; } e.chf = round2(c); }
       e.status = 'bezahlt'; e.date = f.date.value; e.method = f.method.value;
       save(); closeSheet(); render(); toast(inc ? 'Eingang verbucht' : 'Als bezahlt verbucht');
     });
@@ -904,7 +910,7 @@ function makeICS() {
   for (const e of dueEntries()) {
     const d = e.date.replace(/-/g, ''), t = tripById(e.tripId);
     L.push('BEGIN:VEVENT', `UID:${e.id}@ferienbudget`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(e.date, 1).replace(/-/g, '')}`,
-      `SUMMARY:${esc2((e.type === 'eingang' ? 'Eingang: ' : 'Zahlung: ') + (e.text || e.cat) + ' (' + chf(e.chf) + ')')}`,
+      `SUMMARY:${esc2((e.type === 'eingang' ? 'Eingang: ' : 'Zahlung: ') + (e.text || e.cat) + ' (' + (e.chf ? chf(e.chf) : 'Preis offen') + ')')}`,
       `DESCRIPTION:${esc2([t?.name, e.party, e.method, e.note].filter(Boolean).join(' · '))}`,
       'BEGIN:VALARM', 'TRIGGER:-P2D', 'ACTION:DISPLAY', 'DESCRIPTION:Zahlung fällig', 'END:VALARM', 'END:VEVENT');
   }
