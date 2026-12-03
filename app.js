@@ -472,7 +472,9 @@ function viewDetails() {
     if (st.legacy) h += `<div class="banner">Für diese Reise ist nur der Gesamtbetrag aus der Vorlage hinterlegt. Sobald du Ausgaben erfasst, ersetzen diese den Gesamtbetrag.</div>`;
     if ((t.segments || []).length) {
       const segs = segStats(t), seg = (id, name, sub, amt, sub2) => `<li class="row${F.seg === id ? ' active' : ''}" data-act="seg-filter" data-id="${id}"><div class="row-main"><div class="row-title">${esc(name)}</div><div class="row-sub">${sub || '&nbsp;'}</div></div><div class="row-side"><div class="amt">${amt}</div><div class="row-sub">${sub2 || '&nbsp;'}</div></div></li>`;
-      h += `<h2>Teilabschnitte</h2><div class="card tight"><ul class="list">${seg('', 'Alle Abschnitte', '', chf(st.cost, false), '')}${segs.map(x => seg(x.id, x.name, x.start && x.end ? `${fmtDate(x.start)} – ${fmtDate(x.end)} · ${x.days} Tage` : '', chf(x.cost, false), x.perDay ? chf(x.perDay, false) + ' / Pers. · Tag' : '')).join('')}</ul></div>`;
+      const hid = !!S.settings.segsHidden, act = F.seg ? segs.find(x => x.id === F.seg) : null;
+      h += `<h2 class="fold" data-act="toggle-segs" role="button" aria-expanded="${!hid}"><span class="chev-f">${hid ? '▸' : '▾'}</span> Teilabschnitte (${segs.length})${hid && act ? ` · <span class="fold-act">${esc(act.name)}</span>` : ''}</h2>`;
+      if (!hid) h += `<div class="card tight"><ul class="list">${seg('', 'Alle Abschnitte', '', chf(st.cost, false), '')}${segs.map(x => seg(x.id, x.name, x.start && x.end ? `${fmtDate(x.start)} – ${fmtDate(x.end)} · ${x.days} Tage` : '', chf(x.cost, false), x.perDay ? chf(x.perDay, false) + ' / Pers. · Tag' : '')).join('')}</ul></div>`;
     }
   } else {
     const all = S.trips.map(tripStats);
@@ -991,6 +993,7 @@ const actions = {
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
   order: () => { F.order = !F.order; render(); },
   'del-entry': el => { if (confirm('Buchung löschen?')) { S.entries = S.entries.filter(e => e.id !== el.dataset.id); save(); closeSheet(); render(); toast('Gelöscht'); } },
+  'toggle-segs': () => { S.settings.segsHidden = !S.settings.segsHidden; save(); render(); },
   'seg-filter': el => { F.seg = el.dataset.id; F.limit = 100; render(); },
   'open-due': () => { setCurrentTrip(''); F.status = 'geplant'; nav('#/details'); render(); },
   'new-trip': () => openTrip(null),
