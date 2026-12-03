@@ -750,7 +750,7 @@ async function saveFile(name, mime, text) {
   const file = new File([blob], name, { type: mime });
   try {
     if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: name }); return true;
+      await navigator.share({ files: [file] }); return true; // ohne title/text: sonst legt iOS zusätzlich eine .txt ab
     }
   } catch (e) { if (e.name === 'AbortError') return false; }
   const a = document.createElement('a');
