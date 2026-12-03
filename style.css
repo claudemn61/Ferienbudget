@@ -220,3 +220,28 @@ textarea.lines { min-height: 120px; font-size: 16px; } /* < 16px löst auf iOS A
 .segbtns { display: flex; gap: 8px; margin-top: 8px; }
 .segbtns [data-rmseg] { margin-left: auto; }
 #segs .segrow:first-child [data-mvseg="-1"], #segs .segrow:last-child [data-mvseg="1"] { visibility: hidden; }
+
+/* =========================================================
+   Breite Bildschirme (iPad, Mac): ganze Breite, automatische Spalten
+   ========================================================= */
+@media (min-width: 700px) {
+  main { max-width: none; padding: 16px 20px; }
+  .vsec { break-inside: avoid; -webkit-column-break-inside: avoid; display: flow-root; }
+  .vsec > h2:first-child { margin-top: 6px; }
+}
+@media (min-width: 900px) {
+  #view.v-stats, #view.v-settings, #view.v-trips { column-count: 2; column-gap: 16px; }
+  #view.v-details { display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; gap: 16px; align-items: start; }
+  #view.v-details .pane-side { position: sticky; top: calc(64px + var(--safe-t)); max-height: calc(100vh - 150px - var(--safe-t) - var(--safe-b)); overflow-y: auto; }
+  #view.v-details .pane-main > h2:first-child { margin-top: 0; }
+  #tabs { justify-content: center; }
+  #tabs a { flex: 0 1 160px; }
+}
+@media (min-width: 1400px) {
+  #view.v-stats, #view.v-settings { column-count: 3; }
+}
+/* Kacheln richten sich nach der Spaltenbreite, nicht nach dem Bildschirm */
+@media (min-width: 900px) {
+  .vsec, .pane-side { container-type: inline-size; }
+}
+@container (max-width: 559px) { .kpis { grid-template-columns: repeat(2, 1fr); } }

@@ -596,6 +596,27 @@ document.addEventListener('click', ev => {
   if (a) { ev.preventDefault(); nav(a.getAttribute('href')); }
 }, true);
 
+/* Breite Bildschirme (iPad, Mac): Inhalt in Abschnitte (Überschrift + Karte) gliedern, CSS verteilt sie auf Spalten.
+   Details: links Reise und Filter, rechts die Buchungsliste. */
+function layoutView(name) {
+  const v = $('#view');
+  v.className = 'v-' + name;
+  if (name === 'details') {
+    const list = $('#elist', v); if (!list) return;
+    const side = document.createElement('div'); side.className = 'pane-side';
+    const mainP = document.createElement('div'); mainP.className = 'pane-main';
+    [...v.children].forEach(c => (c === list || c.classList.contains('dfilt') ? mainP : side).appendChild(c)); // Filter gehören zur Liste
+    v.append(side, mainP);
+    return;
+  }
+  const kids = [...v.children]; if (kids.length < 2) return;
+  let sec = null; const secs = [];
+  for (const c of kids) {
+    if (!sec || c.tagName === 'H2') { sec = document.createElement('section'); sec.className = 'vsec'; secs.push(sec); }
+    sec.appendChild(c);
+  }
+  v.append(...secs);
+}
 function render() {
   const raw = location.hash.replace(/^#\/?/, '');
   let [name0, arg] = raw.split('?')[0].split('/');
@@ -610,6 +631,7 @@ function render() {
   const r = routes[name](arg);
   $('#title').textContent = r.title;
   $('#view').innerHTML = r.html;
+  layoutView(name);
   $('#back').hidden = !r.back; $('#back').dataset.href = r.back || '';
   const tab = name === 'settings' ? '' : name;
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
