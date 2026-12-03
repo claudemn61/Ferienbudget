@@ -118,9 +118,8 @@ button, .btn { font: inherit; }
 /* Zahlungsart-Farben */
 .row.m-claude { --mc: #7ed957; } .row.m-bea { --mc: #6ec1ff; } .row.m-visa { --mc: #ffd60a; } .row.m-bar { --mc: #ff9f0a; } .row.m-rech { --mc: #2ec4b6; }
 .row[class*=" m-"] { box-shadow: inset 5px 0 0 var(--mc); }
-.micon { display: none; width: 24px; height: 20px; margin-right: 7px; border-radius: 6px; background: color-mix(in srgb, var(--mc) 45%, transparent); box-shadow: inset 0 0 0 1.5px var(--mc); font-size: 13px; line-height: 20px; text-align: center; vertical-align: 1px; }
+.micon { display: none; margin-right: 6px; font-size: 15px; line-height: 1; vertical-align: 0; }
 @media (min-width: 700px) {
-  .row[class*=" m-"] { box-shadow: none; }
   .micon { display: inline-block; }
 }
 .btn.block { display: block; width: 100%; margin-top: 8px; }
