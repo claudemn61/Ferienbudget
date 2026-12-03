@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '0.9.4';
+const APP_VERSION = '1.0.0';
 
 /* =========================================================
    Hilfsfunktionen
@@ -334,7 +334,8 @@ function lineChart(es) {
    Ansichten
    ========================================================= */
 const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100 };   // Reise = S.settings.currentTrip ('' = alle)
-const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1 };
+const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay' };
+const METRICS = [['perDay', 'Pers. und Tag', 'Pro Tag'], ['perWeek', 'Pers. und Woche', 'Pro Woche'], ['perPers', 'Pers. total', 'Total']];
 
 const curTrip = () => S.settings.currentTrip || '';
 function setCurrentTrip(id) { if ((id || '') !== curTrip()) F.seg = ''; S.settings.currentTrip = id || ''; save(); }
@@ -452,7 +453,9 @@ function statsTotal() {
   rows.forEach(r => { const y = (r.t.start || '').slice(0, 4); if (y) byYear[y] = (byYear[y] || 0) + r.cost; });
   const years = Object.keys(byYear).sort().map(y => ({ label: y, value: byYear[y] }));
   if (years.length) h += `<h2>Kosten pro Jahr</h2><div class="card">${vbars(years)}</div>`;
-  h += `<h2>Reisen nach Preis / Pers. und Tag</h2><div class="card">${hbars(withDay.slice().sort((a, b) => b.perDay - a.perDay).map(r => ({ label: r.t.name, value: r.perDay })), i => chf(i.value, false))}</div>`;
+  const mk = METRICS.some(([k]) => k === ST.metric) ? ST.metric : 'perDay', ml = METRICS.find(([k]) => k === mk)[1];
+  h += `<h2>Reisen nach Preis / ${ml}</h2><div class="card"><div class="seg" style="margin:0 0 12px">${METRICS.map(([v, , l]) => `<label><input type="radio" name="smetric" data-ch="metric" value="${v}"${mk === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    ${hbars(rows.filter(r => r[mk] > 0).sort((a, b) => b[mk] - a[mk]).map(r => ({ label: r.t.name, value: r[mk] })), i => chf(i.value, false))}</div>`;
   const exp = S.entries.filter(e => e.type === 'ausgabe');
   if (exp.length) {
     h += `<h2>Kategorien (erfasste Buchungen)</h2><div class="card">${donut(groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) })), 'Ausgaben')}</div>`;
@@ -969,6 +972,7 @@ document.addEventListener('change', ev => {
   if (t.dataset?.ch === 'scope') { ST.scope = t.value; render(); }
   if (t.dataset?.ch === 'mode') { ST.mode = t.value; render(); }
   if (t.dataset?.ch === 'group') { ST.group = t.value; render(); }
+  if (t.dataset?.ch === 'metric') { ST.metric = t.value; render(); }
   if (t.dataset?.list) {
     const arr = t.value.split('\n').map(x => x.trim()).filter(Boolean);
     if (arr.length) { S.settings[t.dataset.list] = [...new Set(arr)]; save(); toast('Gespeichert'); }
