@@ -259,7 +259,7 @@ function dueRow(e, showTrip = true) {
     <div class="row-sub">${fmtDate(e.date)} ${dueTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">Preis offen</span>'}</div>
     <div class="row-sub">${fx}</div>
-    <button class="btn small sec" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'Erhalten' : 'Bezahlt'} ✓</button></div></li>`;
+    <button class="btn small ${e.type === 'eingang' ? 'recv' : 'sec'}" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'Erhalten' : 'Bezahlt'} ✓</button></div></li>`;
 }
 
 /* ---------- Diagramme (SVG/HTML, ohne Bibliothek) ---------- */
@@ -419,7 +419,7 @@ function viewDetails() {
     const st = tripStats(t);
     h += `<div class="card"><div class="muted">${fmtDate(t.start)} – ${fmtDate(t.end)} · ${st.days} Tage · ${st.persons} Pers. · Gruppe: ${esc(tripGroup(t))}</div>
       ${budgetBar(t, st)}
-      <div class="kpis">${kpi('Kosten total', chf(st.cost))}${kpi('Bezahlt', chf(st.paidNet))}${kpi('Noch offen', chf(st.planned))}${kpi('Eingänge', chf(st.inc + st.incPlanned))}</div>
+      <div class="kpis compact">${kpi('Kosten total', chf(st.cost))}${kpi('Bezahlt', chf(st.paidNet))}${kpi('Noch offen', chf(st.planned))}${kpi('Eingänge', chf(st.inc + st.incPlanned))}</div>
       ${t.notes ? `<p class="muted" style="white-space:pre-wrap;margin-bottom:0">${esc(t.notes)}</p>` : ''}
       <div class="btns"><button class="btn" data-act="new-entry" data-trip="${t.id}">+ Buchung</button><button class="btn sec" data-act="edit-trip" data-id="${t.id}">Reise bearbeiten</button></div></div>`;
     if (st.legacy) h += `<div class="banner">Für diese Reise ist nur der Gesamtbetrag aus der Vorlage hinterlegt. Sobald du Ausgaben erfasst, ersetzen diese den Gesamtbetrag.</div>`;
@@ -430,15 +430,15 @@ function viewDetails() {
   } else {
     const all = S.trips.map(tripStats);
     const sum = k => all.reduce((a, s) => a + s[k], 0);
-    h += `<div class="card"><div class="muted">Alle ${S.trips.length} Reisen</div><div class="kpis">${kpi('Kosten total', chf(sum('cost'), false))}${kpi('Bezahlt', chf(sum('paidNet'), false))}${kpi('Noch offen', chf(sum('planned'), false))}${kpi('Eingänge', chf(sum('inc') + sum('incPlanned'), false))}</div></div>`;
+    h += `<div class="card"><div class="muted">Alle ${S.trips.length} Reisen</div><div class="kpis compact">${kpi('Kosten total', chf(sum('cost'), false))}${kpi('Bezahlt', chf(sum('paidNet'), false))}${kpi('Noch offen', chf(sum('planned'), false))}${kpi('Eingänge', chf(sum('inc') + sum('incPlanned'), false))}</div></div>`;
   }
-  h += `<div class="seg" style="margin:0 0 10px">${[['', 'Alle'], ['geplant', 'Geplant'], ['bezahlt', 'Erfolgt']].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+  h += `<div class="dfilt"><div class="seg" style="margin:0 0 8px">${[['', 'Alle'], ['geplant', 'Geplant'], ['bezahlt', 'Erfolgt']].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <div class="filters">
     <input class="wide" type="search" placeholder="Suchen …" data-f="q" value="${esc(F.q)}">
     <select data-f="cat">${opts(S.settings.categories, F.cat, 'Alle Kategorien')}</select>
     <select data-f="method">${opts(S.settings.methods, F.method, 'Alle Zahlungsarten')}</select>
     <select class="wide" data-f="type">${opts([['ausgabe', 'Nur Ausgaben'], ['eingang', 'Nur Eingänge']], F.type, 'Ausgaben + Eingänge')}</select>
-  </div><div id="elist">${entriesListHTML()}</div>`;
+  </div></div><div id="elist">${entriesListHTML()}</div>`;
   return { title: t ? t.name : 'Details', html: h };
 }
 
