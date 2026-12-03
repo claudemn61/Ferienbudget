@@ -489,7 +489,7 @@ function viewDetails() {
     const sum = k => all.reduce((a, s) => a + s[k], 0);
     h += `<div class="card"><div class="muted">Alle ${S.trips.length} Reisen</div><div class="kpis compact">${kpi('Kosten total', chf(sum('cost'), false))}${kpi('Bezahlt', chf(sum('paidNet'), false))}${kpi('Noch offen', chf(sum('planned'), false))}${kpi('Eingänge', chf(sum('inc') + sum('incPlanned'), false))}</div></div>`;
   }
-  h += `<div class="dfilt"><div class="seg" style="margin:0 0 8px">${[['', 'Alle'], ['geplant', 'Geplant'], ['bezahlt', 'Erfolgt']].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+  h += `<div class="dfilt"><div class="seg" style="margin:0 0 var(--fgap)">${[['', 'Alle'], ['geplant', 'Geplant'], ['bezahlt', 'Erfolgt']].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <div class="filters">
     <input class="wide" type="search" placeholder="Suchen …" data-f="q" value="${esc(F.q)}">
     <div class="f3"><select data-f="cat" aria-label="Kategorie">${opts(S.settings.categories, F.cat, 'Kategorien')}</select>
