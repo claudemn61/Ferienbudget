@@ -30,6 +30,7 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
+html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } /* kein Pinch-/Doppeltipp-Zoom */
 body {
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   padding-bottom: calc(76px + var(--safe-b));
@@ -186,9 +187,12 @@ table.t th:first-child, table.t td:first-child { text-align: left; position: sti
 table.t th { color: var(--text-2); font-weight: 600; cursor: pointer; border-top: 0; user-select: none; }
 table.t tfoot td { font-weight: 650; }
 .section-link { float: right; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--accent); cursor: pointer; }
-textarea.lines { min-height: 120px; font-size: 14px; }
+textarea.lines { min-height: 120px; font-size: 16px; } /* < 16px löst auf iOS Auto-Zoom aus */
 .ver { text-align: center; color: var(--text-2); font-size: 12px; margin: 20px 0 6px; }
 
 .row.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .segrow { border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px 10px; margin-top: 10px; }
 .segrow input.sn { margin-top: 8px; }
+.segbtns { display: flex; gap: 8px; margin-top: 8px; }
+.segbtns [data-rmseg] { margin-left: auto; }
+#segs .segrow:first-child [data-mvseg="-1"], #segs .segrow:last-child [data-mvseg="1"] { visibility: hidden; }
