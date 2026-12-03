@@ -208,6 +208,8 @@ textarea.lines { min-height: 120px; font-size: 16px; } /* < 16px löst auf iOS A
 .segrow { border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px 10px; margin-top: 10px; }
 .segrow input.sn { margin-top: 8px; }
 .ordrow { cursor: default; }
+.row.planned { background: color-mix(in srgb, var(--good) 13%, var(--surface)); }
+.planned-key { display: inline-block; padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--good) 22%, var(--surface)); color: var(--text); }
 .ordbtn { min-width: 38px; padding: 4px 0; font-size: 17px; line-height: 1.2; flex: none; }
 .ordbtns { display: flex; gap: 6px; flex: none; }
 .ordbtns .btn[disabled] { opacity: .3; }

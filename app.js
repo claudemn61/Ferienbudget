@@ -254,12 +254,12 @@ function entryRow(e, showTrip = true) {
 const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(e.date) / 864e5);
 function splitLists(es) {
   const cmp = (a, b) => ordKey(a) - ordKey(b); // stabil: gleiche Daten bleiben in Erfassungsreihenfolge
-  return { plan: es.filter(e => e.status === 'geplant').sort(cmp), done: es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a)) };
+  return { plan: es.filter(e => e.status === 'geplant').sort(cmp), done: es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a)), all: es.slice().sort((a, b) => cmp(b, a)) };
 }
 function moveEntry(id, dir) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
-  const { plan, done } = splitLists(filteredEntries());
-  const L = e.status === 'geplant' ? plan : done, asc = L === plan, i = L.indexOf(e), j = i + dir;
+  const { plan, done, all } = splitLists(filteredEntries());
+  const L = S.settings.oneList ? all : e.status === 'geplant' ? plan : done, asc = L === plan, i = L.indexOf(e), j = i + dir;
   if (i < 0 || j < 0 || j >= L.length) return;
   // Schlüssel eindeutig machen (gleiche Daten), Reihenfolge bleibt erhalten
   let prev = null;
@@ -276,14 +276,14 @@ function moveEntry(id, dir) {
 function orderRow(e, showTrip, i, n) {
   const t = tripById(e.tripId);
   const meta = [showTrip && t ? t.name : '', fmtDate(e.date)].filter(Boolean).map(esc).join(' · ');
-  return `<li class="row ordrow"><div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
+  return `<li class="row ordrow${S.settings.oneList && e.status === 'geplant' ? ' planned' : ''}"><div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
     <div class="ordbtns"><button class="btn sec small" data-act="mv" data-dir="-1" data-id="${e.id}" aria-label="Nach oben"${i ? '' : ' disabled'}>▲</button><button class="btn sec small" data-act="mv" data-dir="1" data-id="${e.id}" aria-label="Nach unten"${i < n - 1 ? '' : ' disabled'}>▼</button></div></li>`;
 }
 function dueRow(e, showTrip = true) {
   const t = tripById(e.tripId);
   const meta = [showTrip && t ? t.name : '', segById(t, e.segId)?.name, e.cat, e.method, e.party].filter(Boolean).map(esc).join(' · ');
   const fx = e.cur && e.cur !== 'CHF' && e.fx ? `${esc(e.cur)} ${nf2.format(e.fx)} · ` : '';
-  return `<li class="row" data-act="edit-entry" data-id="${e.id}">
+  return `<li class="row${S.settings.oneList ? ' planned' : ''}" data-act="edit-entry" data-id="${e.id}">
     <div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Zahlung')}</div>
     <div class="row-sub">${fmtDate(e.date)} ${dueTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">Preis offen</span>'}</div>
@@ -422,11 +422,17 @@ function filteredEntries() {
 function entriesListHTML() {
   const es = filteredEntries(), showTrip = !curTrip();
   if (!es.length) return '<div class="card empty">Keine Buchungen gefunden.</div>';
-  const { plan, done } = splitLists(es);
+  const { plan, done, all } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
   const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕︎'}</button>`;
   let h = '';
+  if (S.settings.oneList) {
+    const n = Math.min(all.length, F.limit);
+    return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))} · <span class="planned-key">geplant</span></span>${orderBtn}</div>
+      <div class="card tight"><ul class="list">${all.slice(0, F.limit).map((e, i) => F.order ? orderRow(e, showTrip, i, n) : e.status === 'geplant' ? dueRow(e, showTrip) : entryRow(e, showTrip)).join('')}</ul></div>
+      ${all.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${all.length - F.limit})</button>` : ''}`;
+  }
   if (plan.length) {
     h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span>${orderBtn}</div>
       <div class="card tight"><ul class="list">${plan.map((e, i) => F.order ? orderRow(e, showTrip, i, plan.length) : dueRow(e, showTrip)).join('')}</ul></div>`;
@@ -569,7 +575,8 @@ function viewSettings() {
       <label>Kategorien<textarea class="lines" data-list="categories">${esc(s.categories.join('\n'))}</textarea></label>
       <label>Zahlungsmittel<textarea class="lines" data-list="methods">${esc(s.methods.join('\n'))}</textarea></label>
       <label>Währungen (Kürzel)<textarea class="lines" data-list="currencies">${esc(s.currencies.join('\n'))}</textarea></label></div>
-    <h2>Darstellung</h2><div class="card"><label style="margin-top:0">Design<select data-theme>${opts([['auto', 'Automatisch (System)'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme)}</select></label></div>
+    <h2>Darstellung</h2><div class="card"><label style="margin-top:0">Design<select data-theme>${opts([['auto', 'Automatisch (System)'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme)}</select></label>
+      <label>Buchungsliste (Details)<select data-onelist>${opts([['0', 'Getrennt: Geplant und Erfolgt'], ['1', 'Eine Liste, Geplantes grün']], s.oneList ? '1' : '0')}</select></label></div>
     <h2>Gefahrenzone</h2><div class="card"><button class="btn danger block" data-act="wipe">Alle Daten löschen</button></div>
     <p class="ver">Ferienbudget v${APP_VERSION} · ${S.trips.length} Reisen · ${S.entries.length} Buchungen</p>`;
   return { title: 'Einstellungen', html: h, back: '#/trips' };
@@ -993,6 +1000,7 @@ document.addEventListener('change', ev => {
     if (arr.length) { S.settings[t.dataset.list] = [...new Set(arr)]; save(); toast('Gespeichert'); }
   }
   if (t.hasAttribute?.('data-theme')) { S.settings.theme = t.value; save(); applyTheme(); }
+  if (t.hasAttribute?.('data-onelist')) { S.settings.oneList = t.value === '1'; save(); toast('Gespeichert'); }
 });
 
 $('#fab').onclick = () => openEntry(null);
