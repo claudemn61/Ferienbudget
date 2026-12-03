@@ -92,7 +92,9 @@ const DB = {
 };
 
 const DEFAULT_CATEGORIES = ['Unterkunft', 'Flug', 'Transfer', 'Verpflegung', 'Aktivitäten', 'Tauchen', 'Mietwagen / Wohnmobil', 'Trinkgelder', 'Gebühren / Visa', 'Versicherung', 'Einkäufe', 'Diverses'];
-const DEFAULT_METHODS = ['Bar / TWINT', 'VISA Debit', 'Kreditkarte Claude', 'Kreditkarte Bea', 'Rechnung / Überweisung'];
+const DEFAULT_METHODS = ['Bar / TWINT', 'VISA Debit', 'VISA Claude', 'VISA Bea', 'Rechnung / Überweisung'];
+/* Umbenannte Zahlungsarten (alt → neu); gilt auch für spätere Vorlage-Importe */
+const METHOD_RENAMES = { 'Kreditkarte Claude': 'VISA Claude', 'Kreditkarte Bea': 'VISA Bea' };
 const DEFAULT_CURRENCIES = ['EUR', 'USD', 'GBP', 'CAD', 'AUD', 'NZD', 'EGP', 'OMR', 'MVR', 'IDR', 'PHP', 'THB', 'JPY'];
 
 function defaults() {
@@ -240,7 +242,7 @@ function budgetBar(t, st) {
 }
 
 /* Zahlungsart-Farbe (nur Ausgaben): iPhone = Balken links, iPad/Mac = Punkt vor der Bezeichnung */
-const methodKey = m => { const x = (m || '').toLowerCase(); return /rechnung|überweis/.test(x) ? 'rech' : /twint|\bbar\b/.test(x) ? 'bar' : /visa/.test(x) ? 'visa' : /\bbea\b/.test(x) ? 'bea' : /claude/.test(x) ? 'claude' : ''; };
+const methodKey = m => { const x = (m || '').toLowerCase(); return /rechnung|überweis/.test(x) ? 'rech' : /twint|\bbar\b/.test(x) ? 'bar' : /\bbea\b/.test(x) ? 'bea' : /claude/.test(x) ? 'claude' : /visa/.test(x) ? 'visa' : ''; };
 const mCls = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? ' m-' + k : ''; };
 /* iPad/Mac: kleines Emoji der Zahlungsart auf einem Plättchen in deren Farbe */
 const M_EMOJI = { claude: '💳', bea: '💳', visa: '💳', bar: '💸', rech: '✉️' };
@@ -931,7 +933,7 @@ function applySeedDetail() {
       }
     }
     for (const r of d.rows) {
-      const [ty, st, date, text, cat, method, chfv, cur, fx, seg, note] = r;
+      const [ty, st, date, text, cat, method0, chfv, cur, fx, seg, note] = r, method = METHOD_RENAMES[method0] || method0;
       if (cat && !S.settings.categories.includes(cat)) S.settings.categories.push(cat);
       if (method && !S.settings.methods.includes(method)) S.settings.methods.push(method);
       if (cur && cur !== 'CHF' && !S.settings.currencies.includes(cur)) S.settings.currencies.push(cur);
@@ -943,12 +945,21 @@ function applySeedDetail() {
   return n;
 }
 /* Korrekturen: Notizzeilen entfernen, leere Abschnitte entfernen, geplante Buchungen ohne Preis ergänzen */
+function renameMethods() {
+  const m = S.settings.methods;
+  for (const [a, b] of Object.entries(METHOD_RENAMES)) {
+    const i = m.indexOf(a);
+    if (i >= 0) { if (m.includes(b)) m.splice(i, 1); else m[i] = b; }
+    S.entries.forEach(e => { if (e.method === a) e.method = b; });
+  }
+}
 function applySeedFixes() {
   if (typeof SEED_FIXES === 'undefined') return 0;
   const done = S.settings.seededKeys || (S.settings.seededKeys = []);
   let n = 0;
   for (const f of SEED_FIXES) {
     if (done.includes(f.key)) continue;
+    if (f.renameMethods) { renameMethods(); done.push(f.key); n++; continue; }
     const t = S.trips.find(x => x.name === f.trip);
     if (!t) continue;
     if (t.notes && f.dropNotes) t.notes = t.notes.split('\n').filter(l => !f.dropNotes.some(d => l.startsWith(d))).join('\n').trim();
