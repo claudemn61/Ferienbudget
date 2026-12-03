@@ -270,7 +270,7 @@ function placeNew(e) {
   const { plan, done, all } = splitLists(S.entries.filter(x => x.tripId === e.tripId && x !== e));
   const L = S.settings.oneList ? all : e.status === 'geplant' ? plan : done;
   if (!L.length) return;
-  const asc = L === plan, ks = L.map(ordKey), lo = Math.min(...ks), hi = Math.max(...ks);
+  const asc = (L === plan) !== !!S.settings.rev, ks = L.map(ordKey), lo = Math.min(...ks), hi = Math.max(...ks);
   const top = pos === 'top';
   e.ord = asc ? (top ? lo - 1 : hi + 1) : (top ? hi + 1 : lo - 1);
 }
@@ -279,12 +279,13 @@ const sortDate = e => (S.settings.sortBy === 'evt' && e.evt) || e.date;
 const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(sortDate(e)) / 864e5);
 function splitLists(es) {
   const cmp = (a, b) => ordKey(a) - ordKey(b); // stabil: gleiche Daten bleiben in Erfassungsreihenfolge
-  return { plan: es.filter(e => e.status === 'geplant').sort(cmp), done: es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a)), all: es.slice().sort((a, b) => cmp(b, a)) };
+  const rv = l => (S.settings.rev ? l.reverse() : l); // Umkehren der bestehenden Sortierung (auch bei gleichem Datum)
+  return { plan: rv(es.filter(e => e.status === 'geplant').sort(cmp)), done: rv(es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a))), all: rv(es.slice().sort((a, b) => cmp(b, a))) };
 }
 function moveEntry(id, dir) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
   const { plan, done, all } = splitLists(filteredEntries());
-  const L = S.settings.oneList ? all : e.status === 'geplant' ? plan : done, asc = L === plan, i = L.indexOf(e), j = i + dir;
+  const L = S.settings.oneList ? all : e.status === 'geplant' ? plan : done, asc = (L === plan) !== !!S.settings.rev, i = L.indexOf(e), j = i + dir;
   if (i < 0 || j < 0 || j >= L.length) return;
   // Schlüssel eindeutig machen (gleiche Daten), Reihenfolge bleibt erhalten
   let prev = null;
@@ -450,20 +451,21 @@ function entriesListHTML() {
   const { plan, done, all } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
-  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕︎'}</button>`;
+  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕︎'}</button>`
+    + `<button class="btn ${S.settings.rev ? '' : 'sec '}small ordbtn" data-act="rev" aria-pressed="${!!S.settings.rev}" aria-label="Sortierung umkehren" title="Sortierung umkehren">⇅</button>`;
   let h = '';
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
-    return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))} · <span class="key st-paid">bezahlt</span> <span class="key st-open">offen</span></span>${orderBtn}</div>
+    return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))} · <span class="key st-paid">bezahlt</span> <span class="key st-open">offen</span></span><span class="ordgrp">${orderBtn}</span></div>
       <div class="card tight"><ul class="list">${all.slice(0, F.limit).map((e, i) => F.order ? orderRow(e, showTrip, i, n) : e.status === 'geplant' ? dueRow(e, showTrip) : entryRow(e, showTrip)).join('')}</ul></div>
       ${all.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${all.length - F.limit})</button>` : ''}`;
   }
   if (plan.length) {
-    h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span>${orderBtn}</div>
+    h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span><span class="ordgrp">${orderBtn}</span></div>
       <div class="card tight"><ul class="list">${plan.map((e, i) => F.order ? orderRow(e, showTrip, i, plan.length) : dueRow(e, showTrip)).join('')}</ul></div>`;
   }
   if (done.length) {
-    h += `<h2>Erfolgt (${done.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(done))} · Eingänge ${chf(inc(done))}</span>${orderBtn}</div>
+    h += `<h2>Erfolgt (${done.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(done))} · Eingänge ${chf(inc(done))}</span><span class="ordgrp">${orderBtn}</span></div>
       <div class="card tight"><ul class="list">${done.slice(0, F.limit).map((e, i) => F.order ? orderRow(e, showTrip, i, Math.min(done.length, F.limit)) : entryRow(e, showTrip)).join('')}</ul></div>
       ${done.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${done.length - F.limit})</button>` : ''}`;
   }
@@ -1015,6 +1017,7 @@ const actions = {
   dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
   order: () => { F.order = !F.order; render(); },
+  rev: () => { S.settings.rev = !S.settings.rev; save(); render(); toast(S.settings.rev ? 'Sortierung umgekehrt' : 'Sortierung normal'); },
   'del-entry': el => { if (confirm('Buchung löschen?')) { S.entries = S.entries.filter(e => e.id !== el.dataset.id); save(); closeSheet(); render(); toast('Gelöscht'); } },
   'toggle-segs': () => { S.settings.segsHidden = !S.settings.segsHidden; save(); render(); },
   'seg-filter': el => { F.seg = el.dataset.id; F.limit = 100; render(); },
