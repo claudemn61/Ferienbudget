@@ -982,19 +982,14 @@ document.addEventListener('change', ev => {
 
 $('#fab').onclick = () => openEntry(null);
 $('#gear').onclick = () => { nav('#/settings'); };
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
-$('#themebtn').onclick = () => { S.settings.theme = isDark() ? 'light' : 'dark'; save(); applyTheme(); render(); };
 $('#back').onclick = e => { nav(e.currentTarget.dataset.href || '#/trips'); };
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateBadge(); });
 
-const isDark = () => S.settings.theme === 'dark' || (S.settings.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 function applyTheme() {
   const t = S.settings.theme;
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-  const b = $('#themebtn'), d = isDark();
-  if (b) { b.textContent = d ? '☀︎' : '☾'; b.setAttribute('aria-label', d ? 'Helle Darstellung' : 'Dunkle Darstellung'); }
 }
 
 /* =========================================================
