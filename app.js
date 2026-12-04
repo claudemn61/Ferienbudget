@@ -451,8 +451,9 @@ function entriesListHTML() {
   const { plan, done, all } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
-  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '🔼'}</button>`
-    + `<button class="btn ${S.settings.rev ? '' : 'sec '}small ordbtn" data-act="rev" aria-pressed="${!!S.settings.rev}" aria-label="Sortierung umkehren" title="Sortierung umkehren">🔀</button>`;
+  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕️'}</button>`
+    + `<button class="btn ${S.settings.rev ? '' : 'sec '}small ordbtn" data-act="rev" aria-pressed="${!!S.settings.rev}" aria-label="Sortierung umkehren" title="Sortierung umkehren">🔀</button>`
+    + `<button class="btn sec small ordbtn" data-act="onelist" aria-label="${S.settings.oneList ? 'Getrennt anzeigen (Geplant / Erfolgt)' : 'Als eine Liste anzeigen'}" title="${S.settings.oneList ? 'Eine Liste – tippen für getrennt' : 'Getrennt – tippen für eine Liste'}">${S.settings.oneList ? '🔼' : '⏫'}</button>`;
   let h = '';
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
@@ -605,7 +606,6 @@ function viewSettings() {
       <label>Zahlungsmittel<textarea class="lines" data-list="methods">${esc(s.methods.join('\n'))}</textarea></label>
       <label>Währungen (Kürzel)<textarea class="lines" data-list="currencies">${esc(s.currencies.join('\n'))}</textarea></label></div>
     <h2>Darstellung</h2><div class="card"><label style="margin-top:0">Design<select data-theme>${opts([['auto', 'Automatisch (System)'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme)}</select></label>
-      <label>Buchungsliste (Details)<select data-onelist>${opts([['0', 'Getrennt: Geplant und Erfolgt'], ['1', 'Eine Liste: bezahlt grün, offen rot']], s.oneList ? '1' : '0')}</select></label>
       <label>Buchungen sortieren nach<select data-sortby>${opts([['pay', 'Zahlungsdatum'], ['evt', 'Ereignisdatum (sonst Zahlungsdatum)']], s.sortBy === 'evt' ? 'evt' : 'pay')}</select></label>
       <label>Neue Buchungen einfügen<select data-newpos>${opts([['date', 'Nach Datum einreihen'], ['top', 'Oben in der Liste'], ['bottom', 'Unten in der Liste']], s.newPos || 'date')}</select></label></div>
     <h2>Gefahrenzone</h2><div class="card"><button class="btn danger block" data-act="wipe">Alle Daten löschen</button></div>
@@ -1058,6 +1058,7 @@ const actions = {
   dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
   order: () => { F.order = !F.order; render(); },
+  onelist: () => { S.settings.oneList = !S.settings.oneList; F.order = false; save(); render(); toast(S.settings.oneList ? 'Eine Liste: bezahlt grün, offen rot' : 'Getrennt: Geplant und Erfolgt'); },
   rev: () => { S.settings.rev = !S.settings.rev; save(); render(); toast(S.settings.rev ? 'Sortierung umgekehrt' : 'Sortierung normal'); },
   'del-entry': el => { if (confirm('Buchung löschen?')) { S.entries = S.entries.filter(e => e.id !== el.dataset.id); save(); closeSheet(); render(); toast('Gelöscht'); } },
   'toggle-segs': () => { S.settings.segsHidden = !S.settings.segsHidden; save(); render(); },
