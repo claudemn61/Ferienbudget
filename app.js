@@ -1003,6 +1003,14 @@ function applySeedFixes() {
       S.entries.forEach(e => { e.date = fix(e.date); if (e.evt) e.evt = fix(e.evt); });
       done.push(f.key); n++; continue;
     }
+    if (f.recat) { // Kategorien korrigieren: [Reise, Text, alte Kat., neue Kat.] – nur wenn noch unverändert
+      if (!S.trips.length) continue; // noch keine Reisen geladen
+      for (const [trip, text, from, to] of f.recat) {
+        const t = S.trips.find(x => x.name === trip); if (!t) continue;
+        S.entries.forEach(e => { if (e.tripId === t.id && e.text === text && (e.cat || '') === from) e.cat = to; });
+      }
+      done.push(f.key); n++; continue;
+    }
     const t = S.trips.find(x => x.name === f.trip);
     if (!t) continue;
     if (t.notes && f.dropNotes) t.notes = t.notes.split('\n').filter(l => !f.dropNotes.some(d => l.startsWith(d))).join('\n').trim();
