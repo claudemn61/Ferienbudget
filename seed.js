@@ -484,5 +484,8 @@ const SEED_FIXES = [
    ["Tauchsafari Rotes Meer 3", "Trinkgeld Boot", "Tauchen", "Trinkgelder"],
    ["Tauchsafari Rotes Meer 3", "Trinkgeld Tauchen", "Tauchen", "Trinkgelder"],
    ["Tauchsafari Rotes Meer 3", "Trinkgeld Ausflug", "Aktivitäten", "Trinkgelder"]
+ ] },
+ { key: 'kategorien#2', recat: [ // Ausgaben aus Bargeld (Bezug −, Bankomat +, Ausgaben −) – kein Tauchen
+   ["Barcelona, Katalonien", "diverse Ausgaben", "Tauchen", "Diverses"]
  ] }
 ];
