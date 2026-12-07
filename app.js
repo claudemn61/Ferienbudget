@@ -248,7 +248,23 @@ const mCls = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; r
 const M_EMOJI = { claude: '💳', bea: '💳', visa: '💳', bar: '💸', rech: '✉️' };
 const mIcon = e => { const k = e.type === 'ausgabe' ? methodKey(e.method) : ''; return k ? `<span class="micon" aria-hidden="true">${M_EMOJI[k]}</span>` : ''; };
 /* Zeile 2: Teilabschnitt rot hervorgehoben */
-const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${fmtDate(e.evt)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || '')].filter(Boolean).join(' · ');
+/* Buchungsplattform aus Bezeichnung/Notiz erkennen (nur Ausgaben) */
+const PLATFORM_RULES = [
+  [/\bbooking\b/i, 'Booking.com'], [/lastminute/i, 'lastminute.com'], [/ebookers/i, 'ebookers'], [/expedia/i, 'Expedia'],
+  [/agoda/i, 'Agoda'], [/airbnb/i, 'Airbnb'], [/hotels\.com/i, 'Hotels.com'], [/trip\.com/i, 'Trip.com'], [/opodo/i, 'Opodo'], [/edreams/i, 'eDreams'],
+  [/get ?your ?guide/i, 'GetYourGuide'], [/viator/i, 'Viator'], [/klook/i, 'Klook'], [/let.?s go/i, "Let's go Tours"], [/go vacation/i, 'Go Vacation'],
+  [/ocean w(indows|\.)/i, 'Ocean Windows'], [/denomades/i, 'Denomades'], [/hertz/i, 'Hertz'], [/goldcar/i, 'Goldcar'], [/cruise america/i, 'Cruise America'],
+  [/latam/i, 'LATAM', 'Flug'], [/\bswiss\b(?!-)/i, 'SWISS', 'Flug'], [/edelweiss/i, 'Edelweiss', 'Flug'], [/vueling/i, 'Vueling', 'Flug'], [/condor/i, 'Condor', 'Flug']
+];
+const DEFAULT_PLATFORMS = ['Booking.com', 'Airbnb', 'Expedia', 'lastminute.com', 'ebookers', 'Agoda', 'Hotels.com', 'Trip.com', 'GetYourGuide', 'Viator', 'direkt beim Anbieter'];
+function guessPlatform(e) {
+  if (e.type && e.type !== 'ausgabe') return '';
+  const txt = `${e.text || ''} ${e.note || ''}`;
+  if (/\b(bier|film\w*|duty free)\b/i.test(txt)) return ''; // Ausgaben an Bord / im Flughafen
+  for (const [re, name, cat] of PLATFORM_RULES) if (re.test(txt) && (!cat || e.cat === cat)) return name;
+  return '';
+}
+const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${fmtDate(e.evt)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || ''), e.platform ? 'via ' + esc(e.platform) : ''].filter(Boolean).join(' · ');
 /* Eine Liste: Bezahltes grün, Offenes rot hinterlegt */
 const stCls = e => S.settings.oneList ? (e.status === 'geplant' ? ' st-open' : ' st-paid') : '';
 function entryRow(e, showTrip = true) {
@@ -461,7 +477,7 @@ function filteredEntries() {
     if (F.status && e.status !== F.status) return false;
     if (F.cat && e.cat !== F.cat) return false;
     if (F.method && e.method !== F.method) return false;
-    if (q && !`${e.text} ${e.party} ${e.note} ${e.cat} ${e.method}`.toLowerCase().includes(q)) return false;
+    if (q && !`${e.text} ${e.party} ${e.note} ${e.cat} ${e.method} ${e.platform || ''}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }
@@ -601,6 +617,8 @@ function statsTrip() {
   if (!exp.length) return h + `<div class="card muted">Noch keine Ausgaben erfasst${sg ? ' in diesem Teilabschnitt' : ''}.</div>`;
   h += `<h2>Kategorien${sg ? ` · ${esc(sg.name)}` : ''}</h2><div class="card">${catDonut(exp, false)}</div>`;
   h += `<h2>Bezahlt mit</h2><div class="card">${hbars(groupSum(exp.filter(e => e.status === 'bezahlt'), e => e.method, 'Ohne Angabe'), i => chf(i.value, false), i => methColor(i.label))}</div>`;
+  const plats = groupSum(exp.filter(e => e.platform), e => e.platform, '');
+  if (plats.length) h += `<h2>Gebucht über</h2><div class="card">${hbars(plats, i => chf(i.value, false))}</div>`;
   const people = groupSum(es.filter(e => e.party), e => e.party, '');
   if (people.length) h += `<h2>Nach Person / Gegenpartei</h2><div class="card">${hbars(people, i => chf(i.value, false))}</div>`;
   const lc = lineChart(es); if (lc) h += `<h2>Verlauf</h2><div class="card">${lc}</div>`;
@@ -717,6 +735,7 @@ function openEntry(id, preset = {}) {
   const curs = ['CHF', ...S.settings.currencies.filter(c => c !== 'CHF')];
   if (!curs.includes(cur)) curs.push(cur);
   const people = [...new Set(S.entries.map(x => x.party).filter(Boolean))].sort();
+  const platforms = [...new Set([...S.entries.map(x => x.platform).filter(Boolean), ...DEFAULT_PLATFORMS])].sort((a, b) => a.localeCompare(b, 'de'));
   const html = `<form id="ef" autocomplete="off"><h2>${id ? 'Buchung bearbeiten' : 'Neue Buchung'}</h2>
     ${seg('type', [['ausgabe', 'Ausgabe'], ['eingang', 'Eingang']], e.type)}
     ${seg('status', [['bezahlt', 'Bezahlt'], ['geplant', 'Geplant']], e.status)}
@@ -733,6 +752,8 @@ function openEntry(id, preset = {}) {
     <div class="fxr" style="margin-top:8px"><button type="button" class="btn sec small" id="getrate">Kurs vom Datum laden</button> <span class="muted small" id="rateinfo"></span></div>
     <label>Zahlungsmittel<select name="method">${opts(S.settings.methods, e.method, '–')}</select></label>
     <label>Person / Gegenpartei<input name="party" list="parties" value="${esc(e.party || '')}" placeholder="z. B. Andrina, Hotel"></label>
+    <label id="platlab">Buchungsplattform<input name="platform" list="platforms" value="${esc(e.platform || '')}" placeholder="z. B. Booking.com, direkt"></label>
+    <datalist id="platforms">${platforms.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
     <datalist id="parties">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
     <label>Notiz<textarea name="note" rows="2">${esc(e.note || '')}</textarea></label>
     <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Speichern</button></div>
@@ -746,6 +767,7 @@ function openEntry(id, preset = {}) {
       el('chf').required = s !== 'geplant';
       $('#chflabel', f).textContent = s === 'geplant' ? 'Betrag CHF (optional)' : 'Betrag CHF';
       el('chf').placeholder = s === 'geplant' ? 'noch offen' : '';
+      $('#platlab', f).classList.toggle('hide', t !== 'ausgabe');
       $('#dlabel', f).textContent = t === 'eingang' ? (s === 'geplant' ? 'Erwartet am' : 'Eingang am') : (s === 'geplant' ? 'Fällig am' : 'Bezahlt am');
     };
     const loadRate = async manual => {
@@ -774,7 +796,16 @@ function openEntry(id, preset = {}) {
       sync();
     });
     let manual = false; // Kurs oder CHF von Hand geändert (z. B. Bankkurs)
+    let autoPlat = el('platform').value === '' ? '' : null; // null = von Hand gesetzt, nicht überschreiben
+    const fillPlat = () => {
+      if (autoPlat === null || el('platform').value !== autoPlat) return;
+      const g = guessPlatform({ type: f.elements.type.value, text: el('text').value, note: el('note').value, cat: el('cat').value });
+      el('platform').value = autoPlat = g;
+    };
+    f.addEventListener('change', ev => { if (['type', 'cat'].includes(ev.target.name)) fillPlat(); });
     f.addEventListener('input', ev => {
+      if (ev.target.name === 'platform') autoPlat = el('platform').value ? null : '';
+      if (ev.target.name === 'text' || ev.target.name === 'note') fillPlat();
       if (ev.target.name === 'rate' || ev.target.name === 'chf') manual = true;
       if (ev.target.name === 'fx' || ev.target.name === 'rate') recalcChf();
       if (ev.target.name === 'chf') { const a = num(el('fx').value), c = num(el('chf').value); if (a > 0 && c > 0) el('rate').value = +(c / a).toPrecision(6); }
@@ -793,7 +824,8 @@ function openEntry(id, preset = {}) {
         id: old?.id || uid(), tripId: el('tripId').value, type: f.elements.type.value, status: f.elements.status.value,
         text: el('text').value.trim(), cat: el('cat').value, date: el('date').value, evt: el('evt').value || '', cur: curv,
         fx: curv !== 'CHF' ? num(el('fx').value) || 0 : 0, rate: curv !== 'CHF' ? num(el('rate').value) || 0 : 0,
-        chf: round2(c), segId: (tripById(el('tripId').value)?.segments || []).length ? el('segId').value : '', method: el('method').value, party: el('party').value.trim(), note: el('note').value.trim()
+        chf: round2(c), segId: (tripById(el('tripId').value)?.segments || []).length ? el('segId').value : '', method: el('method').value, party: el('party').value.trim(), note: el('note').value.trim(),
+        platform: f.elements.type.value === 'ausgabe' ? el('platform').value.trim() : ''
       };
       if (curv !== 'CHF' && rec.rate) S.settings.rates[curv] = rec.rate;
       if (old && (old.date !== rec.date || old.status !== rec.status || (old.evt || '') !== rec.evt)) delete old.ord; // neues Datum/Status: wieder nach Datum einreihen
@@ -941,8 +973,8 @@ function importJSON() {
   });
 }
 async function exportCSV() {
-  const head = ['Reise', 'Teilabschnitt', 'Datum', 'Ereignis', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
-  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.evt ? fmtDate(e.evt) : '', e.type === 'eingang' ? 'Eingang' : 'Ausgabe', e.status === 'geplant' ? 'geplant' : 'bezahlt', e.text, e.cat, e.method, e.party, e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
+  const head = ['Reise', 'Teilabschnitt', 'Datum', 'Ereignis', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Buchungsplattform', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
+  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.evt ? fmtDate(e.evt) : '', e.type === 'eingang' ? 'Eingang' : 'Ausgabe', e.status === 'geplant' ? 'geplant' : 'bezahlt', e.text, e.cat, e.method, e.party, e.platform || '', e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
   await saveFile(`Ferienbudget-Buchungen-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'));
 }
 async function exportTripsCSV() {
@@ -1026,6 +1058,11 @@ function applySeedFixes() {
     if (f.fixYears) { // zweistellige Jahre (z. B. 0027) → 2027
       const fix = v => (/^00\d\d-/.test(v || '') ? '20' + v.slice(2) : v);
       S.entries.forEach(e => { e.date = fix(e.date); if (e.evt) e.evt = fix(e.evt); });
+      done.push(f.key); n++; continue;
+    }
+    if (f.guessPlatform) { // Buchungsplattform einmalig aus Bezeichnung/Notiz ergänzen
+      if (!S.trips.length) continue;
+      S.entries.forEach(e => { if (e.type === 'ausgabe' && !e.platform) { const g = guessPlatform(e); if (g) e.platform = g; } });
       done.push(f.key); n++; continue;
     }
     if (f.recat) { // Kategorien korrigieren: [Reise, Text, alte Kat., neue Kat.] – nur wenn noch unverändert
