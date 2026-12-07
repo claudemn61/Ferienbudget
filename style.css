@@ -262,3 +262,16 @@ h2.fold .fold-act { color: var(--accent); text-transform: none; letter-spacing: 
   .vsec, .pane-side { container-type: inline-size; }
 }
 @container (max-width: 559px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+
+/* Statistik: antippbare Teilabschnitte und Kategorien */
+.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.donut.tap circle { cursor: pointer; }
+.legend li.tap { border-radius: 6px; padding: 4px 6px; margin: 0 -6px; }
+.legend li.on { background: var(--surface-2); font-weight: 600; }
+.legend li.dim, .hb.dim { opacity: .4; }
+.hb.tap { border-radius: 6px; padding: 5px 6px; margin: 0 -6px; }
+.hb.on { background: var(--surface-2); font-weight: 600; }
+.selhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.catlist { margin: 12px -14px 0; border-bottom: 1px solid var(--line); }
+.catlist .row { padding: 8px 14px; }
+.donut text { pointer-events: none; }

@@ -318,28 +318,48 @@ function dueRow(e, showTrip = true) {
 }
 
 /* ---------- Diagramme (SVG/HTML, ohne Bibliothek) ---------- */
-function donut(items, centerLabel) {
+const DONUT_MAX = 8; // Sektoren; der Rest wird zu «Übrige»
+function donut(items, centerLabel, act, sel) {
   const total = items.reduce((a, b) => a + b.value, 0);
   if (!total) return '<p class="muted">Keine Daten.</p>';
-  let main = items.slice(0, 8), rest = items.slice(8);
+  let main = items.slice(0, DONUT_MAX), rest = items.slice(DONUT_MAX);
   main = main.map(i => ({ ...i }));
   if (rest.length) main.push({ label: 'Übrige', value: rest.reduce((a, b) => a + b.value, 0), color: 'var(--c-other)' });
-  const R = 56, C = 2 * Math.PI * R, gap = main.length > 1 ? 2 : 0;
+  const one = sel ? main.find(i => i.label === sel) : null;
+  const R = 56, C = 2 * Math.PI * R, gap = main.length > 1 && !one ? 2 : 0;
+  const da = i => act ? ` data-act="${act}" data-id="${esc(i.label)}"` : '';
   let off = 0, circles = '';
-  for (const i of main) {
+  if (one) circles = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${one.color}" stroke-width="24"${da(one)}><title>${esc(one.label)}: ${chf(one.value, false)}</title></circle>`;
+  else for (const i of main) {
     const len = i.value / total * C;
-    circles += `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${i.color}" stroke-width="20" stroke-dasharray="${Math.max(len - gap, 0.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"><title>${esc(i.label)}: ${chf(i.value, false)}</title></circle>`;
+    circles += `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${i.color}" stroke-width="20" stroke-dasharray="${Math.max(len - gap, 0.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"${da(i)}><title>${esc(i.label)}: ${chf(i.value, false)}</title></circle>`;
     off += len;
   }
-  const legend = main.map(i => `<li><span class="sw" style="background:${i.color}"></span><span class="nm">${esc(i.label)}</span><span class="vl">${chf(i.value, false)}</span><span class="pc">${Math.round(i.value / total * 100)}%</span></li>`).join('');
-  return `<div class="donut-wrap"><svg class="donut" viewBox="0 0 140 140" role="img" aria-label="Verteilung">${circles}
-    <text class="mid" x="70" y="66">${esc(centerLabel || 'Total')}</text><text class="mid2" x="70" y="84">${chf(total, false).replace('CHF ', '')}</text></svg>
+  const legend = main.map(i => `<li class="${act ? 'tap' : ''}${one && i !== one ? ' dim' : ''}${i === one ? ' on' : ''}"${da(i)}><span class="sw" style="background:${i.color}"></span><span class="nm">${esc(i.label)}</span><span class="vl">${chf(i.value, false)}</span><span class="pc">${Math.round(i.value / total * 100)}%</span></li>`).join('');
+  const mid = one ? `<text class="mid" x="70" y="62">${esc(one.label.length > 12 ? one.label.slice(0, 11).trim() + "…" : one.label)}</text><text class="mid2" x="70" y="80">${chf(one.value, false).replace('CHF ', '')}</text><text class="mid" x="70" y="96">${Math.round(one.value / total * 100)}%</text>`
+    : `<text class="mid" x="70" y="66">${esc(centerLabel || 'Total')}</text><text class="mid2" x="70" y="84">${chf(total, false).replace('CHF ', '')}</text>`;
+  return `<div class="donut-wrap"><svg class="donut${act ? ' tap' : ''}" viewBox="0 0 140 140" role="img" aria-label="Verteilung">${circles}${mid}</svg>
     <ul class="legend">${legend}</ul></div>`;
 }
+/* Kategorien-Donut mit Auswahl: zeigt bei gewählter Kategorie nur diesen Sektor und seine Buchungen */
+function catDonut(exp, showTrip) {
+  const items = groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) }));
+  const labels = items.map(i => i.label), restSet = labels.slice(DONUT_MAX);
+  if (ST.cat && !labels.includes(ST.cat) && !(ST.cat === 'Übrige' && restSet.length)) ST.cat = '';
+  let h = donut(items, 'Ausgaben', 'st-cat', ST.cat);
+  if (ST.cat) {
+    const inCat = e => ST.cat === 'Übrige' ? restSet.includes(e.cat || 'Ohne Kategorie') : (e.cat || 'Ohne Kategorie') === ST.cat;
+    const es = exp.filter(inCat).sort((a, b) => b.chf - a.chf), max = 40;
+    h += `<ul class="list catlist">${es.slice(0, max).map(e => `<li class="row" data-act="edit-entry" data-id="${e.id}"><div class="row-main"><div class="row-title">${esc(e.text || '–')}</div><div class="row-sub">${fmtDate(e.date)}${showTrip ? ' · ' + esc(tripById(e.tripId)?.name || '') : ''}${ST.cat === 'Übrige' ? ' · ' + esc(e.cat || 'Ohne Kategorie') : ''}${e.status === 'geplant' ? ' · geplant' : ''}</div></div><div class="row-side"><div class="amt">${chf(e.chf)}</div></div></li>`).join('')}</ul>
+      ${es.length > max ? `<p class="muted small">… und ${es.length - max} weitere</p>` : ''}
+      <button class="btn sec small" data-act="st-cat" data-id="${esc(ST.cat)}" style="margin-top:8px">Alle Kategorien zeigen</button>`;
+  }
+  return h;
+}
 
-function hbars(items, fmt, colorFn) {
+function hbars(items, fmt, colorFn, act, sel) {
   const max = Math.max(...items.map(i => i.value), 1);
-  return items.map(i => `<div class="hb"><span class="nm" title="${esc(i.label)}">${esc(i.label)}</span>
+  return items.map(i => `<div class="hb${act ? ' tap' : ''}${act && sel && i.id !== sel ? ' dim' : ''}${act && sel === i.id ? ' on' : ''}"${act ? ` data-act="${act}" data-id="${esc(i.id)}"` : ''}><span class="nm" title="${esc(i.label)}">${esc(i.label)}</span>
     <span class="tr"><i style="width:${Math.max(i.value / max * 100, 1)}%;${colorFn ? 'background:' + colorFn(i) : ''}"></i></span><span class="vl">${fmt(i)}</span></div>`).join('');
 }
 
@@ -389,7 +409,7 @@ function lineChart(es) {
    Ansichten
    ========================================================= */
 const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100 };   // Reise = S.settings.currentTrip ('' = alle)
-const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay' };
+const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay', seg: '', cat: '' };
 const METRICS = [['perDay', 'Preis / Pers. und Tag', 'Tag/P.'], ['perWeek', 'Preis / Pers. und Woche', 'Woche/P.'], ['perPers', 'Preis / Pers. total', 'Total/P.'], ['cost', 'Kosten total', 'Total']];
 
 const curTrip = () => S.settings.currentTrip || '';
@@ -522,7 +542,7 @@ function statsTotal() {
     ${hbars(rows.filter(r => r[mk] > 0).sort((a, b) => b[mk] - a[mk]).map(r => ({ label: r.t.name, value: r[mk] })), i => chf(i.value, false))}</div>`;
   const exp = S.entries.filter(e => e.type === 'ausgabe');
   if (exp.length) {
-    h += `<h2>Kategorien (erfasste Buchungen)</h2><div class="card">${donut(groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) })), 'Ausgaben')}</div>`;
+    h += `<h2>Kategorien (erfasste Buchungen)</h2><div class="card">${catDonut(exp, true)}</div>`;
     h += `<h2>Bezahlt mit</h2><div class="card">${hbars(groupSum(exp.filter(e => e.status === 'bezahlt'), e => e.method, 'Ohne Angabe'), i => chf(i.value, false), i => methColor(i.label))}</div>`;
   }
   const cols = [['name', 'Reise'], ['start', 'Beginn'], ['days', 'Tage'], ['persons', 'Pers.'], ['cost', 'Kosten'], ['perWeek', '/Pers.·Wo.'], ['perDay', '/Pers.·Tag'], ['perPers', '/Pers.']];
@@ -568,13 +588,18 @@ function statsGroups() {
 
 function statsTrip() {
   const id = tripById(ST.scope) ? ST.scope : (tripById(curTrip()) ? curTrip() : sortedTrips()[0].id);
-  const t = tripById(id), st = tripStats(t), es = tripEntries(t.id), exp = es.filter(e => e.type === 'ausgabe');
+  const t = tripById(id), st = tripStats(t), all = tripEntries(t.id);
+  const sgs = segStats(t).filter(x => x.cost > 0), sg = ST.seg ? segStats(t).find(x => x.id === ST.seg) : null;
+  if (ST.seg && !sg) ST.seg = '';
+  const inSeg = e => !sg || (sg.id === '-' ? !(e.segId && segById(t, e.segId)) : e.segId === sg.id);
+  const es = all.filter(inSeg), exp = es.filter(e => e.type === 'ausgabe'), p = t.persons || 1;
   let h = `<select data-ch="scope" style="margin-bottom:12px">${opts(sortedTrips().map(x => [x.id, x.name]), id)}</select>`;
-  h += `<div class="card"><div class="kpis" style="margin-top:0">${kpi('Kosten total', chf(st.cost, false))}${kpi('Pro Person', chf(st.perPers, false))}${kpi('Pro Pers. und Woche', chf(st.perWeek, false))}${kpi('Pro Pers. und Tag', chf(st.perDay, false))}</div>${budgetBar(t, st)}</div>`;
-  if (!exp.length) return h + '<div class="card muted">Noch keine Ausgaben erfasst.</div>';
-  const sgs = segStats(t).filter(x => x.cost > 0);
-  if ((t.segments || []).length && sgs.length) h += `<h2>Teilabschnitte</h2><div class="card">${hbars(sgs.map(x => ({ label: x.name, value: x.cost, pd: x.perDay })), i => chf(i.value, false) + (i.pd ? ` · ${chf(i.pd, false)}/P·T` : ''))}</div>`;
-  h += `<h2>Kategorien</h2><div class="card">${donut(groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) })), 'Ausgaben')}</div>`;
+  if (sg) h += `<div class="card"><div class="selhead"><span>Teilabschnitt <b>${esc(sg.name)}</b>${sg.days ? ` · ${sg.days} Tage` : ''}</span><button class="btn sec small" data-act="st-seg" data-id="${esc(sg.id)}">Ganze Reise</button></div>
+    <div class="kpis" style="margin-top:8px">${kpi('Kosten Abschnitt', chf(sg.cost, false))}${kpi('Pro Person', chf(sg.cost / p, false))}${kpi('Pro Pers. und Woche', sg.perDay ? chf(sg.perDay * 7, false) : '–')}${kpi('Pro Pers. und Tag', sg.perDay ? chf(sg.perDay, false) : '–')}</div></div>`;
+  else h += `<div class="card"><div class="kpis" style="margin-top:0">${kpi('Kosten total', chf(st.cost, false))}${kpi('Pro Person', chf(st.perPers, false))}${kpi('Pro Pers. und Woche', chf(st.perWeek, false))}${kpi('Pro Pers. und Tag', chf(st.perDay, false))}</div>${budgetBar(t, st)}</div>`;
+  if ((t.segments || []).length && sgs.length) h += `<h2>Teilabschnitte <span class="muted small">· antippen zum Filtern</span></h2><div class="card">${hbars(sgs.map(x => ({ label: x.name, value: x.cost, pd: x.perDay, id: x.id })), i => chf(i.value, false) + (i.pd ? ` · ${chf(i.pd, false)}/P·T` : ''), null, 'st-seg', ST.seg)}</div>`;
+  if (!exp.length) return h + `<div class="card muted">Noch keine Ausgaben erfasst${sg ? ' in diesem Teilabschnitt' : ''}.</div>`;
+  h += `<h2>Kategorien${sg ? ` · ${esc(sg.name)}` : ''}</h2><div class="card">${catDonut(exp, false)}</div>`;
   h += `<h2>Bezahlt mit</h2><div class="card">${hbars(groupSum(exp.filter(e => e.status === 'bezahlt'), e => e.method, 'Ohne Angabe'), i => chf(i.value, false), i => methColor(i.label))}</div>`;
   const people = groupSum(es.filter(e => e.party), e => e.party, '');
   if (people.length) h += `<h2>Nach Person / Gegenpartei</h2><div class="card">${hbars(people, i => chf(i.value, false))}</div>`;
@@ -1078,6 +1103,8 @@ const actions = {
     const n = tripEntries(el.dataset.id).length;
     if (confirm(`Reise${n ? ` und ${n} Buchungen` : ''} löschen?`)) { S.trips = S.trips.filter(t => t.id !== el.dataset.id); S.entries = S.entries.filter(e => e.tripId !== el.dataset.id); if (S.settings.currentTrip === el.dataset.id) S.settings.currentTrip = ''; save(); closeSheet(); nav('#/trips'); render(); toast('Gelöscht'); }
   },
+  'st-seg': el => { ST.seg = ST.seg === el.dataset.id ? '' : el.dataset.id; ST.cat = ''; render(); },
+  'st-cat': el => { ST.cat = ST.cat === el.dataset.id ? '' : el.dataset.id; render(); },
   sort: el => { const k = el.dataset.key; if (ST.sort === k) ST.dir *= -1; else { ST.sort = k; ST.dir = k === 'name' || k === 'start' ? 1 : -1; } render(); },
   more: () => { F.limit += 100; $('#elist').innerHTML = entriesListHTML(); },
   'export-json': exportJSON, 'import-json': importJSON,
@@ -1106,8 +1133,8 @@ document.addEventListener('change', ev => {
   const t = ev.target, f = t.dataset?.f;
   if (f === 'trip') { setCurrentTrip(t.value); render(); return; }
   if (f && f !== 'q') { F[f] = t.value; F.limit = 100; $('#elist').innerHTML = entriesListHTML(); }
-  if (t.dataset?.ch === 'scope') { ST.scope = t.value; render(); }
-  if (t.dataset?.ch === 'mode') { ST.mode = t.value; render(); }
+  if (t.dataset?.ch === 'scope') { ST.scope = t.value; ST.seg = ''; ST.cat = ''; render(); }
+  if (t.dataset?.ch === 'mode') { ST.mode = t.value; ST.seg = ''; ST.cat = ''; render(); }
   if (t.dataset?.ch === 'group') { ST.group = t.value; render(); }
   if (t.dataset?.ch === 'metric') { ST.metric = t.value; render(); }
   if (t.dataset?.list) {
