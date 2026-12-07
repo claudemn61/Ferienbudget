@@ -413,9 +413,10 @@ function selDonut(list, { key, empty, color, center, st, act, all, extra }, show
   if (neg.length && !sel) h += `<p class="muted small" style="margin:8px 0 0">Mehr Eingänge als Ausgaben (nicht im Diagramm): ${neg.map(i => `${esc(i.label)} ${chf(-i.value, false)}`).join(' · ')}</p>`;
   if (sel) {
     const es = list.filter(e => sel === 'Übrige' ? restSet.includes(k(e)) : k(e) === sel).sort((a, b) => b.chf - a.chf), max = 40;
-    h += `<ul class="list catlist">${es.slice(0, max).map(e => `<li class="row" data-act="edit-entry" data-id="${e.id}"><div class="row-main"><div class="row-title">${esc(e.text || '–')}</div><div class="row-sub">${[fmtDate(e.date), showTrip ? esc(tripById(e.tripId)?.name || '') : '', sel === 'Übrige' ? esc(k(e)) : '', esc(e[extra] || ''), e.status === 'geplant' ? (e.type === 'eingang' ? 'erwartet' : 'geplant') : ''].filter(Boolean).join(' · ')}</div></div><div class="row-side"><div class="amt${e.type === 'eingang' ? ' in' : ''}">${e.type === 'eingang' ? '+' : ''}${chf(e.chf)}</div></div></li>`).join('')}</ul>
+    F.vis.push(...es.slice(0, max).map(e => e.id));
+    h += `<ul class="list catlist">${es.slice(0, max).map(e => F.sel ? selRow(e, showTrip) : `<li class="row" data-act="edit-entry" data-id="${e.id}"><div class="row-main"><div class="row-title">${esc(e.text || '–')}</div><div class="row-sub">${[fmtDate(e.date), showTrip ? esc(tripById(e.tripId)?.name || '') : '', sel === 'Übrige' ? esc(k(e)) : '', esc(e[extra] || ''), e.status === 'geplant' ? (e.type === 'eingang' ? 'erwartet' : 'geplant') : ''].filter(Boolean).join(' · ')}</div></div><div class="row-side"><div class="amt${e.type === 'eingang' ? ' in' : ''}">${e.type === 'eingang' ? '+' : ''}${chf(e.chf)}</div></div></li>`).join('')}</ul>
       ${es.length > max ? `<p class="muted small">… und ${es.length - max} weitere</p>` : ''}
-      <button class="btn sec small" data-act="${act}" data-id="${esc(sel)}" style="margin-top:8px">${all}</button>`;
+      <div class="btns" style="margin-top:8px"><button class="btn sec small" data-act="${act}" data-id="${esc(sel)}">${all}</button><button class="btn ${F.sel ? '' : 'sec '}small" data-act="sel-mode">${F.sel ? '☑️ Fertig' : '☑️ Mehrere'}</button></div>`;
   }
   return h;
 }
@@ -474,7 +475,7 @@ function lineChart(es) {
 /* =========================================================
    Ansichten
    ========================================================= */
-const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100, sel: null }; // sel = Set der gewählten Buchungen (Mehrfachauswahl)   // Reise = S.settings.currentTrip ('' = alle)
+const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100, sel: null, selView: '', vis: [] }; // sel = Set der gewählten Buchungen (Mehrfachauswahl)   // Reise = S.settings.currentTrip ('' = alle)
 const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay', seg: '', cat: '', meth: '', flow: 'aus' };
 const METRICS = [['perDay', 'Preis / Pers. und Tag', 'Tag/P.'], ['perWeek', 'Preis / Pers. und Woche', 'Woche/P.'], ['perPers', 'Preis / Pers. total', 'Total/P.'], ['cost', 'Kosten total', 'Total']];
 
@@ -533,6 +534,7 @@ function filteredEntries() {
 }
 function entriesListHTML() {
   const es = filteredEntries(), showTrip = !curTrip();
+  F.vis = es.map(e => e.id);
   if (!es.length) return '<div class="card empty">Keine Buchungen gefunden.</div>';
   const { plan, done, all } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
@@ -740,6 +742,7 @@ function layoutView(name) {
   }
   v.append(...secs);
 }
+let curView = '';
 function render() {
   const raw = location.hash.replace(/^#\/?/, '');
   let [name0, arg] = raw.split('?')[0].split('/');
@@ -751,6 +754,7 @@ function render() {
   const name = routes[name0] ? name0 : 'trips';
   const y = scrollY, changed = lastHash !== location.hash;
   lastHash = location.hash;
+  F.vis = []; curView = name;
   const r = routes[name](arg);
   $('#title').textContent = r.title;
   $('#view').innerHTML = r.html;
@@ -758,7 +762,7 @@ function render() {
   $('#back').hidden = !r.back; $('#back').dataset.href = r.back || '';
   const tab = name === 'settings' ? '' : name;
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
-  if (name !== 'details') F.sel = null;
+  if (F.selView !== name) F.sel = null;
   $('#fab').hidden = name === 'settings' || name === 'stats' || !!F.sel;
   selBar();
   window.scrollTo(0, changed ? 0 : y);
@@ -784,7 +788,7 @@ function selBar() {
   document.body.classList.toggle('selecting', !!F.sel);
   if (!F.sel) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'selbar'; document.body.appendChild(b); }
-  const n = F.sel.size, vis = filteredEntries().length;
+  const n = F.sel.size, vis = F.vis.length;
   b.innerHTML = `<span class="seln">${n} gewählt</span>
     <button class="btn sec small" data-act="sel-all">${n && n >= vis ? 'Keine' : 'Alle'}</button>
     <button class="btn small" data-act="sel-edit"${n ? '' : ' disabled'}>Bearbeiten</button>
@@ -1250,9 +1254,9 @@ const actions = {
   dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
   order: () => { F.order = !F.order; F.sel = null; render(); },
-  'sel-mode': () => { F.sel = F.sel ? null : new Set(); F.order = false; render(); },
+  'sel-mode': () => { F.sel = F.sel ? null : new Set(); F.selView = curView; F.order = false; render(); },
   'sel-toggle': el => { const id = el.dataset.id; F.sel.has(id) ? F.sel.delete(id) : F.sel.add(id); el.classList.toggle('on', F.sel.has(id)); $('.chk', el).textContent = F.sel.has(id) ? '✓' : ''; selBar(); },
-  'sel-all': () => { const ids = filteredEntries().map(e => e.id); F.sel = F.sel.size >= ids.length ? new Set() : new Set(ids); render(); },
+  'sel-all': () => { const ids = F.vis; F.sel = F.sel.size >= ids.length ? new Set() : new Set(ids); render(); },
   'sel-edit': () => openBulk(),
   'sel-del': () => { const n = F.sel.size; if (!n || !confirm(`${n} Buchungen löschen?`)) return; S.entries = S.entries.filter(e => !F.sel.has(e.id)); F.sel = null; save(); render(); toast(`${n} gelöscht`); },
   onelist: () => { S.settings.oneList = !S.settings.oneList; F.order = false; save(); render(); toast(S.settings.oneList ? 'Eine Liste: bezahlt grün, offen rot' : 'Getrennt: Geplant und Erfolgt'); },
