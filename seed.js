@@ -488,5 +488,6 @@ const SEED_FIXES = [
  { key: 'kategorien#2', recat: [ // Ausgaben aus Bargeld (Bezug −, Bankomat +, Ausgaben −) – kein Tauchen
    ["Barcelona, Katalonien", "diverse Ausgaben", "Tauchen", "Diverses"]
  ] },
- { key: 'plattform#1', guessPlatform: true } // Buchungsplattform aus Bezeichnung/Notiz
+ { key: 'plattform#1', guessPlatform: true }, // Buchungsplattform aus Bezeichnung/Notiz
+ { key: 'plattform-iata#1', guessPlatform: true } // Airlines mit IATA-Code, z. B. SWISS → SWISS (LX)
 ];

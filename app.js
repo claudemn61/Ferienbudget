@@ -254,14 +254,32 @@ const PLATFORM_RULES = [
   [/agoda/i, 'Agoda'], [/airbnb/i, 'Airbnb'], [/hotels\.com/i, 'Hotels.com'], [/trip\.com/i, 'Trip.com'], [/opodo/i, 'Opodo'], [/edreams/i, 'eDreams'],
   [/get ?your ?guide/i, 'GetYourGuide'], [/viator/i, 'Viator'], [/klook/i, 'Klook'], [/let.?s go/i, "Let's go Tours"], [/go vacation/i, 'Go Vacation'],
   [/ocean w(indows|\.)/i, 'Ocean Windows'], [/denomades/i, 'Denomades'], [/hertz/i, 'Hertz'], [/goldcar/i, 'Goldcar'], [/cruise america/i, 'Cruise America'],
-  [/latam/i, 'LATAM', 'Flug'], [/\bswiss\b(?!-)/i, 'SWISS', 'Flug'], [/edelweiss/i, 'Edelweiss', 'Flug'], [/vueling/i, 'Vueling', 'Flug'], [/condor/i, 'Condor', 'Flug']
 ];
-const DEFAULT_PLATFORMS = ['Booking.com', 'Airbnb', 'Expedia', 'lastminute.com', 'ebookers', 'Agoda', 'Hotels.com', 'Trip.com', 'GetYourGuide', 'Viator', 'direkt beim Anbieter'];
+/* Fluggesellschaften mit IATA-Code: [Name, Code, Suchmuster im Text] */
+const AIRLINES = [
+  ['SWISS', 'LX', /\bswiss\b(?!-)/i], ['Edelweiss', 'WK', /edelweiss/i], ['Helvetic', '2L', /helvetic/i], ['Lufthansa', 'LH', /lufthansa/i], ['Austrian', 'OS', /austrian/i],
+  ['Condor', 'DE', /condor/i], ['Eurowings', 'EW', /eurowings/i], ['easyJet', 'U2', /easy ?jet/i], ['Vueling', 'VY', /vueling/i], ['Iberia', 'IB', /iberia/i],
+  ['TAP Air Portugal', 'TP', /\btap\b/i], ['Aegean', 'A3', /aegean/i], ['KLM', 'KL', /\bklm\b/i], ['Air France', 'AF', /air ?france/i], ['British Airways', 'BA', /british airways/i],
+  ['Turkish Airlines', 'TK', /turkish/i], ['Emirates', 'EK', /emirates/i], ['Qatar Airways', 'QR', /qatar/i], ['Etihad', 'EY', /etihad/i], ['Oman Air', 'WY', /oman air/i],
+  ['EgyptAir', 'MS', /egypt ?air/i], ['Ethiopian', 'ET', /ethiopian/i], ['Air Tanzania', 'TC', /air tanzania/i], ['Precision Air', 'PW', /precision air/i],
+  ['Singapore Airlines', 'SQ', /singapore airlines/i], ['Scoot', 'TR', /\bscoot\b/i], ['Garuda Indonesia', 'GA', /garuda/i], ['Lion Air', 'JT', /lion ?air/i], ['Batik Air', 'ID', /batik/i],
+  ['Wings Air', 'IW', /wings air/i], ['AirAsia', 'AK', /air ?asia/i], ['Philippine Airlines', 'PR', /philippine airlines/i], ['Cebu Pacific', '5J', /cebu pacific/i],
+  ['Qantas', 'QF', /qantas/i], ['Jetstar', 'JQ', /jetstar/i], ['Virgin Australia', 'VA', /virgin australia/i], ['Cathay Pacific', 'CX', /cathay/i], ['Thai Airways', 'TG', /thai airways/i],
+  ['LATAM', 'LA', /latam/i], ['Aerolíneas Argentinas', 'AR', /aerol[ií]neas/i], ['Sky Airline', 'H2', /sky airline/i],
+  ['United', 'UA', /\bunited\b/i], ['American Airlines', 'AA', /american airlines/i], ['Delta', 'DL', /\bdelta\b/i], ['Alaska Airlines', 'AS', /alaska airlines/i], ['Air Canada', 'AC', /air canada/i]
+];
+const airlineLabel = a => `${a[0]} (${a[1]})`;
+const DEFAULT_PLATFORMS = ['Booking.com', 'Airbnb', 'Expedia', 'lastminute.com', 'ebookers', 'Agoda', 'Hotels.com', 'Trip.com', 'GetYourGuide', 'Viator', 'direkt beim Anbieter', ...AIRLINES.map(airlineLabel)];
 function guessPlatform(e) {
   if (e.type && e.type !== 'ausgabe') return '';
   const txt = `${e.text || ''} ${e.note || ''}`;
   if (/\b(bier|film\w*|duty free)\b/i.test(txt)) return ''; // Ausgaben an Bord / im Flughafen
   for (const [re, name, cat] of PLATFORM_RULES) if (re.test(txt) && (!cat || e.cat === cat)) return name;
+  if (e.cat === 'Flug' || /\bfl[uü]g/i.test(txt)) {
+    for (const a of AIRLINES) if (a[2].test(txt)) return airlineLabel(a);
+    const m = txt.match(/\b([A-Z0-9]{2}) ?\d{2,4}\b/); // Flugnummer, z. B. LX 180
+    const a = m && AIRLINES.find(x => x[1] === m[1]); if (a) return airlineLabel(a);
+  }
   return '';
 }
 const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${fmtDate(e.evt)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || ''), e.platform ? 'via ' + esc(e.platform) : ''].filter(Boolean).join(' · ');
@@ -1060,9 +1078,12 @@ function applySeedFixes() {
       S.entries.forEach(e => { e.date = fix(e.date); if (e.evt) e.evt = fix(e.evt); });
       done.push(f.key); n++; continue;
     }
-    if (f.guessPlatform) { // Buchungsplattform einmalig aus Bezeichnung/Notiz ergänzen
+    if (f.guessPlatform) { // Buchungsplattform einmalig aus Bezeichnung/Notiz ergänzen; Airlines mit IATA-Code
       if (!S.trips.length) continue;
-      S.entries.forEach(e => { if (e.type === 'ausgabe' && !e.platform) { const g = guessPlatform(e); if (g) e.platform = g; } });
+      S.entries.forEach(e => {
+        const a = AIRLINES.find(x => x[0] === e.platform); if (a) e.platform = airlineLabel(a);
+        if (e.type === 'ausgabe' && !e.platform) { const g = guessPlatform(e); if (g) e.platform = g; }
+      });
       done.push(f.key); n++; continue;
     }
     if (f.recat) { // Kategorien korrigieren: [Reise, Text, alte Kat., neue Kat.] – nur wenn noch unverändert
