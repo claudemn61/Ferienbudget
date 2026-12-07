@@ -340,6 +340,12 @@ function orderRow(e, showTrip, i, n) {
   return `<li class="row ordrow${stCls(e)}${mCls(e)}"><div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${meta}</div></div>
     <div class="ordbtns"><button class="btn sec small" data-act="mv" data-dir="-1" data-id="${e.id}" aria-label="Nach oben"${i ? '' : ' disabled'}>▲</button><button class="btn sec small" data-act="mv" data-dir="1" data-id="${e.id}" aria-label="Nach unten"${i < n - 1 ? '' : ' disabled'}>▼</button></div></li>`;
 }
+function selRow(e, showTrip) {
+  const t = tripById(e.tripId), on = F.sel.has(e.id);
+  return `<li class="row selrow${on ? ' on' : ''}${stCls(e)}${mCls(e)}" data-act="sel-toggle" data-id="${e.id}"><span class="chk" aria-hidden="true">${on ? '✓' : ''}</span>
+    <div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${[fmtDate(e.date), metaHTML(e, t, showTrip)].filter(Boolean).join(' · ')}</div></div>
+    <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">offen</span>'}</div></div></li>`;
+}
 function dueRow(e, showTrip = true) {
   const t = tripById(e.tripId);
   const meta = metaHTML(e, t, showTrip);
@@ -468,7 +474,7 @@ function lineChart(es) {
 /* =========================================================
    Ansichten
    ========================================================= */
-const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100 };   // Reise = S.settings.currentTrip ('' = alle)
+const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100, sel: null }; // sel = Set der gewählten Buchungen (Mehrfachauswahl)   // Reise = S.settings.currentTrip ('' = alle)
 const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay', seg: '', cat: '', meth: '', flow: 'aus' };
 const METRICS = [['perDay', 'Preis / Pers. und Tag', 'Tag/P.'], ['perWeek', 'Preis / Pers. und Woche', 'Woche/P.'], ['perPers', 'Preis / Pers. total', 'Total/P.'], ['cost', 'Kosten total', 'Total']];
 
@@ -533,21 +539,22 @@ function entriesListHTML() {
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
   const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕️'}</button>`
     + `<button class="btn ${S.settings.rev ? '' : 'sec '}small ordbtn" data-act="rev" aria-pressed="${!!S.settings.rev}" aria-label="Sortierung umkehren" title="Sortierung umkehren">🔀</button>`
+    + `<button class="btn ${F.sel ? '' : 'sec '}small ordbtn" data-act="sel-mode" aria-label="${F.sel ? 'Auswahl beenden' : 'Mehrere auswählen'}" title="Mehrere auswählen und gemeinsam bearbeiten">☑️</button>`
     + `<button class="btn sec small ordbtn" data-act="onelist" aria-label="${S.settings.oneList ? 'Getrennt anzeigen (Geplant / Erfolgt)' : 'Als eine Liste anzeigen'}" title="${S.settings.oneList ? 'Eine Liste – tippen für getrennt' : 'Getrennt – tippen für eine Liste'}">${S.settings.oneList ? '🔼' : '⏫'}</button>`;
   let h = '';
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
     return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))} · <span class="key st-paid">bezahlt</span> <span class="key st-open">offen</span></span><span class="ordgrp">${orderBtn}</span></div>
-      <div class="card tight"><ul class="list">${all.slice(0, F.limit).map((e, i) => F.order ? orderRow(e, showTrip, i, n) : e.status === 'geplant' ? dueRow(e, showTrip) : entryRow(e, showTrip)).join('')}</ul></div>
+      <div class="card tight"><ul class="list">${all.slice(0, F.limit).map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, n) : e.status === 'geplant' ? dueRow(e, showTrip) : entryRow(e, showTrip)).join('')}</ul></div>
       ${all.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${all.length - F.limit})</button>` : ''}`;
   }
   if (plan.length) {
     h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span><span class="ordgrp">${orderBtn}</span></div>
-      <div class="card tight"><ul class="list">${plan.map((e, i) => F.order ? orderRow(e, showTrip, i, plan.length) : dueRow(e, showTrip)).join('')}</ul></div>`;
+      <div class="card tight"><ul class="list">${plan.map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, plan.length) : dueRow(e, showTrip)).join('')}</ul></div>`;
   }
   if (done.length) {
     h += `<h2>Erfolgt (${done.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(done))} · Eingänge ${chf(inc(done))}</span><span class="ordgrp">${orderBtn}</span></div>
-      <div class="card tight"><ul class="list">${done.slice(0, F.limit).map((e, i) => F.order ? orderRow(e, showTrip, i, Math.min(done.length, F.limit)) : entryRow(e, showTrip)).join('')}</ul></div>
+      <div class="card tight"><ul class="list">${done.slice(0, F.limit).map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, Math.min(done.length, F.limit)) : entryRow(e, showTrip)).join('')}</ul></div>
       ${done.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${done.length - F.limit})</button>` : ''}`;
   }
   return h;
@@ -751,7 +758,9 @@ function render() {
   $('#back').hidden = !r.back; $('#back').dataset.href = r.back || '';
   const tab = name === 'settings' ? '' : name;
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
-  $('#fab').hidden = name === 'settings' || name === 'stats';
+  if (name !== 'details') F.sel = null;
+  $('#fab').hidden = name === 'settings' || name === 'stats' || !!F.sel;
+  selBar();
   window.scrollTo(0, changed ? 0 : y);
   updateBadge();
 }
@@ -769,6 +778,72 @@ async function fetchRate(cur, date) {
   return v;
 }
 
+/* ---------- Mehrfachauswahl: gemeinsam bearbeiten / löschen ---------- */
+function selBar() {
+  let b = $('#selbar');
+  document.body.classList.toggle('selecting', !!F.sel);
+  if (!F.sel) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'selbar'; document.body.appendChild(b); }
+  const n = F.sel.size, vis = filteredEntries().length;
+  b.innerHTML = `<span class="seln">${n} gewählt</span>
+    <button class="btn sec small" data-act="sel-all">${n && n >= vis ? 'Keine' : 'Alle'}</button>
+    <button class="btn small" data-act="sel-edit"${n ? '' : ' disabled'}>Bearbeiten</button>
+    <button class="btn danger small" data-act="sel-del"${n ? '' : ' disabled'}>Löschen</button>
+    <button class="btn sec small" data-act="sel-mode" aria-label="Auswahl beenden">✕</button>`;
+}
+function openBulk() {
+  const es = S.entries.filter(e => F.sel.has(e.id)); if (!es.length) return;
+  const U = '__', keep = `<option value="${U}">– unverändert –</option>`;
+  const trips0 = [...new Set(es.map(e => e.tripId))], one = trips0.length === 1 ? trips0[0] : '';
+  const nOut = es.filter(e => e.type === 'ausgabe').length;
+  const platforms = [...new Set([...S.entries.map(x => x.platform).filter(Boolean), ...DEFAULT_PLATFORMS])].sort((a, b) => a.localeCompare(b, 'de'));
+  const people = [...new Set(S.entries.map(x => x.party).filter(Boolean))].sort();
+  const html = `<form id="bf" autocomplete="off"><h2>${es.length} Buchungen bearbeiten</h2>
+    <p class="muted small" style="margin-top:0">Nur geänderte Felder werden übernommen.</p>
+    <label>Reise<select name="tripId">${keep}${opts(sortedTrips().map(t => [t.id, t.name]), '')}</select></label>
+    <label id="bseg" class="${one && (tripById(one)?.segments || []).length ? '' : 'hide'}">Teilabschnitt<select name="segId">${keep}<option value="">– kein –</option>${one ? opts((tripById(one)?.segments || []).map(x => [x.id, x.name]), '') : ''}</select></label>
+    <div class="grid2"><label>Kategorie<select name="cat">${keep}<option value="">– keine –</option>${opts(S.settings.categories, '')}</select></label>
+    <label>Status<select name="status">${keep}<option value="bezahlt">Bezahlt / erhalten</option><option value="geplant">Geplant / erwartet</option></select></label></div>
+    <div class="grid2"><label>Zahlungsmittel<select name="method">${keep}<option value="">– keines –</option>${opts(S.settings.methods, '')}</select></label>
+    <label>Datum<input type="date" name="date" min="2000-01-01" max="2099-12-31"></label></div>
+    <label>Ereignis am<input type="date" name="evt" min="2000-01-01" max="2099-12-31"></label>
+    ${nOut ? `<label>Buchungsplattform <span class="muted small">(nur Ausgaben)</span><input name="platform" list="platforms" placeholder="unverändert"></label>
+    <datalist id="platforms">${platforms.map(p => `<option value="${esc(p)}">`).join('')}</datalist>` : ''}
+    <label>Person / Gegenpartei<input name="party" list="parties" placeholder="unverändert"></label>
+    <datalist id="parties">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Übernehmen</button></div></form>`;
+  sheet(html, sh => {
+    const f = $('#bf', sh), el = n => f.elements[n];
+    el('tripId').addEventListener('change', () => {
+      const tid = el('tripId').value === U ? one : el('tripId').value, segs = (tripById(tid)?.segments || []);
+      el('segId').innerHTML = `${tid === one ? keep : ''}<option value="">– kein –</option>${opts(segs.map(x => [x.id, x.name]), '')}`;
+      $('#bseg', f).classList.toggle('hide', !segs.length);
+    });
+    f.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const v = n => el(n) ? el(n).value : U, bad = x => x && !/^20\d\d-/.test(x);
+      if (bad(v('date')) || bad(v('evt'))) { toast('Bitte das Jahr prüfen (2000–2099)'); return; }
+      let n = 0, skip = 0;
+      for (const e of es) {
+        const before = JSON.stringify(e);
+        if (v('tripId') !== U && v('tripId') !== e.tripId) { e.tripId = v('tripId'); e.segId = ''; delete e.ord; }
+        if (!$('#bseg', f).classList.contains('hide') && v('segId') !== U) e.segId = v('segId');
+        if (v('cat') !== U) e.cat = v('cat');
+        if (v('method') !== U) e.method = v('method');
+        if (v('status') !== U && v('status') !== e.status) {
+          if (v('status') === 'bezahlt' && !(e.chf > 0)) skip++; else { e.status = v('status'); delete e.ord; }
+        }
+        if (v('date')) { if (e.date !== v('date')) delete e.ord; e.date = v('date'); }
+        if (v('evt')) { if (e.evt !== v('evt')) delete e.ord; e.evt = v('evt'); }
+        if (e.type === 'ausgabe' && el('platform') && v('platform').trim()) e.platform = v('platform').trim();
+        if (v('party').trim()) e.party = v('party').trim();
+        if (JSON.stringify(e) !== before) n++;
+      }
+      save(); closeSheet(); F.sel = null; render();
+      toast(`${n} Buchungen geändert${skip ? ` · ${skip} ohne Betrag nicht auf «bezahlt» gesetzt` : ''}`);
+    });
+  });
+}
 const segOptsHTML = (tripId, sel) => opts((tripById(tripId)?.segments || []).map(s => [s.id, s.name]), sel || '', '–');
 
 function openEntry(id, preset = {}) {
@@ -1174,7 +1249,12 @@ const actions = {
   pay: el => openPay(el.dataset.id),
   dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
-  order: () => { F.order = !F.order; render(); },
+  order: () => { F.order = !F.order; F.sel = null; render(); },
+  'sel-mode': () => { F.sel = F.sel ? null : new Set(); F.order = false; render(); },
+  'sel-toggle': el => { const id = el.dataset.id; F.sel.has(id) ? F.sel.delete(id) : F.sel.add(id); el.classList.toggle('on', F.sel.has(id)); $('.chk', el).textContent = F.sel.has(id) ? '✓' : ''; selBar(); },
+  'sel-all': () => { const ids = filteredEntries().map(e => e.id); F.sel = F.sel.size >= ids.length ? new Set() : new Set(ids); render(); },
+  'sel-edit': () => openBulk(),
+  'sel-del': () => { const n = F.sel.size; if (!n || !confirm(`${n} Buchungen löschen?`)) return; S.entries = S.entries.filter(e => !F.sel.has(e.id)); F.sel = null; save(); render(); toast(`${n} gelöscht`); },
   onelist: () => { S.settings.oneList = !S.settings.oneList; F.order = false; save(); render(); toast(S.settings.oneList ? 'Eine Liste: bezahlt grün, offen rot' : 'Getrennt: Geplant und Erfolgt'); },
   rev: () => { S.settings.rev = !S.settings.rev; save(); render(); toast(S.settings.rev ? 'Sortierung umgekehrt' : 'Sortierung normal'); },
   'del-entry': el => { if (confirm('Buchung löschen?')) { S.entries = S.entries.filter(e => e.id !== el.dataset.id); save(); closeSheet(); render(); toast('Gelöscht'); } },
