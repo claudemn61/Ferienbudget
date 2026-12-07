@@ -487,5 +487,6 @@ const SEED_FIXES = [
  ] },
  { key: 'kategorien#2', recat: [ // Ausgaben aus Bargeld (Bezug −, Bankomat +, Ausgaben −) – kein Tauchen
    ["Barcelona, Katalonien", "diverse Ausgaben", "Tauchen", "Diverses"]
- ] }
+ ] },
+ { key: 'plattform#1', guessPlatform: true } // Buchungsplattform aus Bezeichnung/Notiz
 ];
