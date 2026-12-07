@@ -160,7 +160,8 @@ function focusTrip() {
 const sortedTrips = () => [...S.trips].sort((a, b) => (b.start || '').localeCompare(a.start || ''));
 
 const catColor = c => { const i = S.settings.categories.indexOf(c); return i >= 0 && i < 8 ? `var(--c${i + 1})` : 'var(--c-other)'; };
-const methColor = m => { const i = S.settings.methods.indexOf(m); return i >= 0 && i < 8 ? `var(--c${i + 1})` : 'var(--c-other)'; };
+const M_COLOR = { claude: '#7ed957', bea: '#6ec1ff', visa: '#ffd60a', bar: '#ff9f0a', rech: '#2ec4b6' }; // wie Farbbalken in der Liste
+const methColor = m => { const k = methodKey(m); if (k) return M_COLOR[k]; const i = S.settings.methods.indexOf(m); return i >= 0 && i < 8 ? `var(--c${i + 1})` : 'var(--c-other)'; };
 
 function groupSum(es, keyFn, emptyLabel) {
   const m = new Map();
@@ -376,20 +377,24 @@ function donut(items, centerLabel, act, sel) {
     <ul class="legend">${legend}</ul></div>`;
 }
 /* Kategorien-Donut mit Auswahl: zeigt bei gewählter Kategorie nur diesen Sektor und seine Buchungen */
-function catDonut(exp, showTrip) {
-  const items = groupSum(exp, e => e.cat, 'Ohne Kategorie').map(i => ({ ...i, color: catColor(i.label) }));
+/* Donut mit Auswahl: bei gewähltem Sektor nur dieser, darunter seine Buchungen (antippbar) */
+function selDonut(exp, { key, empty, color, center, st, act, all, extra }, showTrip) {
+  const k = e => e[key] || empty;
+  const items = groupSum(exp, e => e[key], empty).map(i => ({ ...i, color: color(i.label) }));
   const labels = items.map(i => i.label), restSet = labels.slice(DONUT_MAX);
-  if (ST.cat && !labels.includes(ST.cat) && !(ST.cat === 'Übrige' && restSet.length)) ST.cat = '';
-  let h = donut(items, 'Ausgaben', 'st-cat', ST.cat);
-  if (ST.cat) {
-    const inCat = e => ST.cat === 'Übrige' ? restSet.includes(e.cat || 'Ohne Kategorie') : (e.cat || 'Ohne Kategorie') === ST.cat;
-    const es = exp.filter(inCat).sort((a, b) => b.chf - a.chf), max = 40;
-    h += `<ul class="list catlist">${es.slice(0, max).map(e => `<li class="row" data-act="edit-entry" data-id="${e.id}"><div class="row-main"><div class="row-title">${esc(e.text || '–')}</div><div class="row-sub">${fmtDate(e.date)}${showTrip ? ' · ' + esc(tripById(e.tripId)?.name || '') : ''}${ST.cat === 'Übrige' ? ' · ' + esc(e.cat || 'Ohne Kategorie') : ''}${e.status === 'geplant' ? ' · geplant' : ''}</div></div><div class="row-side"><div class="amt">${chf(e.chf)}</div></div></li>`).join('')}</ul>
+  if (ST[st] && !labels.includes(ST[st]) && !(ST[st] === 'Übrige' && restSet.length)) ST[st] = '';
+  const sel = ST[st];
+  let h = donut(items, center, act, sel);
+  if (sel) {
+    const es = exp.filter(e => sel === 'Übrige' ? restSet.includes(k(e)) : k(e) === sel).sort((a, b) => b.chf - a.chf), max = 40;
+    h += `<ul class="list catlist">${es.slice(0, max).map(e => `<li class="row" data-act="edit-entry" data-id="${e.id}"><div class="row-main"><div class="row-title">${esc(e.text || '–')}</div><div class="row-sub">${[fmtDate(e.date), showTrip ? esc(tripById(e.tripId)?.name || '') : '', sel === 'Übrige' ? esc(k(e)) : '', esc(e[extra] || ''), e.status === 'geplant' ? 'geplant' : ''].filter(Boolean).join(' · ')}</div></div><div class="row-side"><div class="amt">${chf(e.chf)}</div></div></li>`).join('')}</ul>
       ${es.length > max ? `<p class="muted small">… und ${es.length - max} weitere</p>` : ''}
-      <button class="btn sec small" data-act="st-cat" data-id="${esc(ST.cat)}" style="margin-top:8px">Alle Kategorien zeigen</button>`;
+      <button class="btn sec small" data-act="${act}" data-id="${esc(sel)}" style="margin-top:8px">${all}</button>`;
   }
   return h;
 }
+const catDonut = (exp, showTrip) => selDonut(exp, { key: 'cat', empty: 'Ohne Kategorie', color: catColor, center: 'Ausgaben', st: 'cat', act: 'st-cat', all: 'Alle Kategorien zeigen', extra: 'method' }, showTrip);
+const methDonut = (exp, showTrip) => selDonut(exp.filter(e => e.status === 'bezahlt'), { key: 'method', empty: 'Ohne Angabe', color: methColor, center: 'Bezahlt', st: 'meth', act: 'st-meth', all: 'Alle Zahlungsmittel zeigen', extra: 'cat' }, showTrip);
 
 function hbars(items, fmt, colorFn, act, sel) {
   const max = Math.max(...items.map(i => i.value), 1);
@@ -443,7 +448,7 @@ function lineChart(es) {
    Ansichten
    ========================================================= */
 const F = { q: '', type: '', status: '', cat: '', method: '', seg: '', limit: 100 };   // Reise = S.settings.currentTrip ('' = alle)
-const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay', seg: '', cat: '' };
+const ST = { mode: 'total', scope: '', group: '', sort: 'perDay', dir: -1, metric: 'perDay', seg: '', cat: '', meth: '' };
 const METRICS = [['perDay', 'Preis / Pers. und Tag', 'Tag/P.'], ['perWeek', 'Preis / Pers. und Woche', 'Woche/P.'], ['perPers', 'Preis / Pers. total', 'Total/P.'], ['cost', 'Kosten total', 'Total']];
 
 const curTrip = () => S.settings.currentTrip || '';
@@ -577,7 +582,7 @@ function statsTotal() {
   const exp = S.entries.filter(e => e.type === 'ausgabe');
   if (exp.length) {
     h += `<h2>Kategorien (erfasste Buchungen)</h2><div class="card">${catDonut(exp, true)}</div>`;
-    h += `<h2>Bezahlt mit</h2><div class="card">${hbars(groupSum(exp.filter(e => e.status === 'bezahlt'), e => e.method, 'Ohne Angabe'), i => chf(i.value, false), i => methColor(i.label))}</div>`;
+    h += `<h2>Bezahlt mit</h2><div class="card">${methDonut(exp, true)}</div>`;
   }
   const cols = [['name', 'Reise'], ['start', 'Beginn'], ['days', 'Tage'], ['persons', 'Pers.'], ['cost', 'Kosten'], ['perWeek', '/Pers.·Wo.'], ['perDay', '/Pers.·Tag'], ['perPers', '/Pers.']];
   const val = (r, k) => k === 'name' ? r.t.name.toLowerCase() : k === 'start' ? r.t.start || '' : r[k];
@@ -634,7 +639,7 @@ function statsTrip() {
   if ((t.segments || []).length && sgs.length) h += `<h2>Teilabschnitte <span class="muted small">· antippen zum Filtern</span></h2><div class="card">${hbars(sgs.map(x => ({ label: x.name, value: x.cost, pd: x.perDay, id: x.id })), i => chf(i.value, false) + (i.pd ? ` · ${chf(i.pd, false)}/P·T` : ''), null, 'st-seg', ST.seg)}</div>`;
   if (!exp.length) return h + `<div class="card muted">Noch keine Ausgaben erfasst${sg ? ' in diesem Teilabschnitt' : ''}.</div>`;
   h += `<h2>Kategorien${sg ? ` · ${esc(sg.name)}` : ''}</h2><div class="card">${catDonut(exp, false)}</div>`;
-  h += `<h2>Bezahlt mit</h2><div class="card">${hbars(groupSum(exp.filter(e => e.status === 'bezahlt'), e => e.method, 'Ohne Angabe'), i => chf(i.value, false), i => methColor(i.label))}</div>`;
+  h += `<h2>Bezahlt mit${sg ? ` · ${esc(sg.name)}` : ''}</h2><div class="card">${methDonut(exp, false)}</div>`;
   const plats = groupSum(exp.filter(e => e.platform), e => e.platform, '');
   if (plats.length) h += `<h2>Gebucht über</h2><div class="card">${hbars(plats, i => chf(i.value, false))}</div>`;
   const people = groupSum(es.filter(e => e.party), e => e.party, '');
@@ -1161,8 +1166,9 @@ const actions = {
     const n = tripEntries(el.dataset.id).length;
     if (confirm(`Reise${n ? ` und ${n} Buchungen` : ''} löschen?`)) { S.trips = S.trips.filter(t => t.id !== el.dataset.id); S.entries = S.entries.filter(e => e.tripId !== el.dataset.id); if (S.settings.currentTrip === el.dataset.id) S.settings.currentTrip = ''; save(); closeSheet(); nav('#/trips'); render(); toast('Gelöscht'); }
   },
-  'st-seg': el => { ST.seg = ST.seg === el.dataset.id ? '' : el.dataset.id; ST.cat = ''; render(); },
+  'st-seg': el => { ST.seg = ST.seg === el.dataset.id ? '' : el.dataset.id; ST.cat = ''; ST.meth = ''; render(); },
   'st-cat': el => { ST.cat = ST.cat === el.dataset.id ? '' : el.dataset.id; render(); },
+  'st-meth': el => { ST.meth = ST.meth === el.dataset.id ? '' : el.dataset.id; render(); },
   sort: el => { const k = el.dataset.key; if (ST.sort === k) ST.dir *= -1; else { ST.sort = k; ST.dir = k === 'name' || k === 'start' ? 1 : -1; } render(); },
   more: () => { F.limit += 100; $('#elist').innerHTML = entriesListHTML(); },
   'export-json': exportJSON, 'import-json': importJSON,
@@ -1191,8 +1197,8 @@ document.addEventListener('change', ev => {
   const t = ev.target, f = t.dataset?.f;
   if (f === 'trip') { setCurrentTrip(t.value); render(); return; }
   if (f && f !== 'q') { F[f] = t.value; F.limit = 100; $('#elist').innerHTML = entriesListHTML(); }
-  if (t.dataset?.ch === 'scope') { ST.scope = t.value; ST.seg = ''; ST.cat = ''; render(); }
-  if (t.dataset?.ch === 'mode') { ST.mode = t.value; ST.seg = ''; ST.cat = ''; render(); }
+  if (t.dataset?.ch === 'scope') { ST.scope = t.value; ST.seg = ''; ST.cat = ''; ST.meth = ''; render(); }
+  if (t.dataset?.ch === 'mode') { ST.mode = t.value; ST.seg = ''; ST.cat = ''; ST.meth = ''; render(); }
   if (t.dataset?.ch === 'group') { ST.group = t.value; render(); }
   if (t.dataset?.ch === 'metric') { ST.metric = t.value; render(); }
   if (t.dataset?.list) {
