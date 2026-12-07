@@ -1102,7 +1102,7 @@ function applySeedFixes() {
       if (sg && !S.entries.some(e => e.segId === sg.id)) t.segments = t.segments.filter(x => x !== sg);
     }
     for (const a of f.add || []) {
-      if (S.entries.some(e => e.tripId === t.id && e.text === a.text)) continue;
+      if (S.entries.some(e => e.tripId === t.id && (e.text === a.text || (a.skipIf && e.type === (a.type || 'ausgabe') && e.cat === a.skipIf.cat && e.chf === a.skipIf.chf)))) continue;
       let segId = '';
       if (a.seg) {
         t.segments = t.segments || [];
@@ -1110,7 +1110,7 @@ function applySeedFixes() {
         if (!sg) { sg = { id: uid(), name: a.seg, start: '', end: '' }; t.segments.push(sg); }
         segId = sg.id;
       }
-      S.entries.push({ id: uid(), tripId: t.id, segId, type: 'ausgabe', status: 'geplant', date: a.date, text: a.text, cat: a.cat || '', cur: 'CHF', fx: 0, rate: 0, chf: 0, method: '', party: '', note: a.note || '' });
+      S.entries.push({ id: uid(), tripId: t.id, segId, type: a.type || 'ausgabe', status: a.status || 'geplant', date: a.date, text: a.text, cat: a.cat || '', cur: 'CHF', fx: 0, rate: 0, chf: a.chf || 0, method: a.method || '', party: '', note: a.note || '' });
     }
     done.push(f.key); n++;
   }
