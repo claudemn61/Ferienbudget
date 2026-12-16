@@ -227,10 +227,15 @@ h2.fold .chev-f { display: inline-block; width: 1em; color: var(--accent); }
 h2.fold .fold-act { color: var(--accent); text-transform: none; letter-spacing: 0; }
 .row.st-paid { background: color-mix(in srgb, var(--good) 26%, var(--surface)); }
 .row.st-open { background: color-mix(in srgb, var(--bad) 26%, var(--surface)); }
+.row.st-idea { background: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .row.st-idea { background: var(--surface); } }
+:root[data-theme="dark"] .row.st-idea { background: var(--surface); }
+.row.st-paid, .row.st-open, .row.st-idea { border-top-color: var(--line); }
 .row.st-paid, .row.st-open { border-top-color: var(--surface); }
 .key { display: inline-block; padding: 0 6px; border-radius: 6px; color: var(--text); }
 .key.st-paid { background: color-mix(in srgb, var(--good) 40%, var(--surface)); }
 .key.st-open { background: color-mix(in srgb, var(--bad) 40%, var(--surface)); }
+.key.st-idea { background: #fff; border: 1px solid var(--line); }
 .ordbtn { min-width: 38px; padding: 4px 0; font-size: 17px; line-height: 1.2; flex: none; }
 .ordbtns { display: flex; gap: 6px; flex: none; }
 .ordbtns .btn[disabled] { opacity: .3; }

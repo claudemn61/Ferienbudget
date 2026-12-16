@@ -186,18 +186,22 @@ function segStats(t) {
   return list;
 }
 
+/* Drei Arten: bezahlt; gebucht = offen, aber fest gebucht (status 'geplant'); geplant = weder gebucht noch bezahlt (status 'geplant' + plan) */
+const kind = e => e.status !== 'geplant' ? 'bezahlt' : e.plan ? 'geplant' : 'gebucht';
+const KINDS = [['geplant', 'Geplant'], ['gebucht', 'Gebucht'], ['bezahlt', 'Bezahlt']];
 function dueEntries() {
-  return S.entries.filter(e => e.status === 'geplant').sort((a, b) => a.date.localeCompare(b.date));
+  return S.entries.filter(e => kind(e) === 'gebucht').sort((a, b) => a.date.localeCompare(b.date));
 }
 function dueTag(e) {
   const d = today();
+  if (e.plan) return '<span class="tag plan">Geplant</span>';
   if (e.date < d) return '<span class="tag late">Überfällig</span>';
   if (e.date <= addDays(d, 7)) return '<span class="tag soon">Bald fällig</span>';
-  return '<span class="tag plan">Geplant</span>';
+  return '<span class="tag plan">Gebucht</span>';
 }
 function updateBadge() {
   const d = today(), lim = addDays(d, 7);
-  const n = S.entries.filter(e => e.status === 'geplant' && e.type === 'ausgabe' && e.date <= lim).length;
+  const n = S.entries.filter(e => kind(e) === 'gebucht' && e.type === 'ausgabe' && e.date <= lim).length;
   const b = $('#due-badge');
   b.textContent = n; b.hidden = !n;
   try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* optional */ }
@@ -284,8 +288,8 @@ function guessPlatform(e) {
   return '';
 }
 const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${fmtDate(e.evt)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || ''), e.platform ? 'via ' + esc(e.platform) : ''].filter(Boolean).join(' · ');
-/* Eine Liste: Bezahltes grün, Offenes rot hinterlegt */
-const stCls = e => S.settings.oneList ? (e.status === 'geplant' ? ' st-open' : ' st-paid') : '';
+/* Eine Liste: bezahlt grün, gebucht rot, geplant weiss hinterlegt */
+const stCls = e => S.settings.oneList ? { bezahlt: ' st-paid', gebucht: ' st-open', geplant: ' st-idea' }[kind(e)] : '';
 function entryRow(e, showTrip = true) {
   const t = tripById(e.tripId);
   const meta = metaHTML(e, t, showTrip);
@@ -302,10 +306,10 @@ function entryRow(e, showTrip = true) {
 function placeNew(e) {
   const pos = S.settings.newPos || 'date';
   if (pos === 'date') return;
-  const { plan, done, all } = splitLists(S.entries.filter(x => x.tripId === e.tripId && x !== e));
-  const L = S.settings.oneList ? all : e.status === 'geplant' ? plan : done;
+  const { idea, plan, done, all } = splitLists(S.entries.filter(x => x.tripId === e.tripId && x !== e));
+  const L = S.settings.oneList ? all : { geplant: idea, gebucht: plan, bezahlt: done }[kind(e)];
   if (!L.length) return;
-  const asc = (L === plan) !== !!S.settings.rev, ks = L.map(ordKey), lo = Math.min(...ks), hi = Math.max(...ks);
+  const asc = (L === plan || L === idea) !== !!S.settings.rev, ks = L.map(ordKey), lo = Math.min(...ks), hi = Math.max(...ks);
   const top = pos === 'top';
   e.ord = asc ? (top ? lo - 1 : hi + 1) : (top ? hi + 1 : lo - 1);
 }
@@ -315,12 +319,12 @@ const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(sortDate(e)) /
 function splitLists(es) {
   const cmp = (a, b) => ordKey(a) - ordKey(b); // stabil: gleiche Daten bleiben in Erfassungsreihenfolge
   const rv = l => (S.settings.rev ? l.reverse() : l); // Umkehren der bestehenden Sortierung (auch bei gleichem Datum)
-  return { plan: rv(es.filter(e => e.status === 'geplant').sort(cmp)), done: rv(es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a))), all: rv(es.slice().sort((a, b) => cmp(b, a))) };
+  return { idea: rv(es.filter(e => kind(e) === 'geplant').sort(cmp)), plan: rv(es.filter(e => kind(e) === 'gebucht').sort(cmp)), done: rv(es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a))), all: rv(es.slice().sort((a, b) => cmp(b, a))) };
 }
 function moveEntry(id, dir) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
-  const { plan, done, all } = splitLists(filteredEntries());
-  const L = S.settings.oneList ? all : e.status === 'geplant' ? plan : done, asc = (L === plan) !== !!S.settings.rev, i = L.indexOf(e), j = i + dir;
+  const { idea, plan, done, all } = splitLists(filteredEntries());
+  const L = S.settings.oneList ? all : { geplant: idea, gebucht: plan, bezahlt: done }[kind(e)], asc = (L === plan || L === idea) !== !!S.settings.rev, i = L.indexOf(e), j = i + dir;
   if (i < 0 || j < 0 || j >= L.length) return;
   // Schlüssel eindeutig machen (gleiche Daten), Reihenfolge bleibt erhalten
   let prev = null;
@@ -525,7 +529,7 @@ function filteredEntries() {
     if (trip && e.tripId !== trip) return false;
     if (trip && F.seg && (F.seg === '-' ? (e.segId && segById(tripById(trip), e.segId)) : e.segId !== F.seg)) return false;
     if (F.type && e.type !== F.type) return false;
-    if (F.status && e.status !== F.status) return false;
+    if (F.status && kind(e) !== F.status) return false;
     if (F.cat && e.cat !== F.cat) return false;
     if (F.method && e.method !== F.method) return false;
     if (q && !`${e.text} ${e.party} ${e.note} ${e.cat} ${e.method} ${e.platform || ''}`.toLowerCase().includes(q)) return false;
@@ -536,26 +540,30 @@ function entriesListHTML() {
   const es = filteredEntries(), showTrip = !curTrip();
   F.vis = es.map(e => e.id);
   if (!es.length) return '<div class="card empty">Keine Buchungen gefunden.</div>';
-  const { plan, done, all } = splitLists(es);
+  const { idea, plan, done, all } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
   const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕️'}</button>`
     + `<button class="btn ${S.settings.rev ? '' : 'sec '}small ordbtn" data-act="rev" aria-pressed="${!!S.settings.rev}" aria-label="Sortierung umkehren" title="Sortierung umkehren">🔀</button>`
     + `<button class="btn ${F.sel ? '' : 'sec '}small ordbtn" data-act="sel-mode" aria-label="${F.sel ? 'Auswahl beenden' : 'Mehrere auswählen'}" title="Mehrere auswählen und gemeinsam bearbeiten">☑️</button>`
-    + `<button class="btn sec small ordbtn" data-act="onelist" aria-label="${S.settings.oneList ? 'Getrennt anzeigen (Geplant / Erfolgt)' : 'Als eine Liste anzeigen'}" title="${S.settings.oneList ? 'Eine Liste – tippen für getrennt' : 'Getrennt – tippen für eine Liste'}">${S.settings.oneList ? '🔼' : '⏫'}</button>`;
+    + `<button class="btn sec small ordbtn" data-act="onelist" aria-label="${S.settings.oneList ? 'Getrennt anzeigen (Geplant / Gebucht / Bezahlt)' : 'Als eine Liste anzeigen'}" title="${S.settings.oneList ? 'Eine Liste – tippen für getrennt' : 'Getrennt – tippen für eine Liste'}">${S.settings.oneList ? '🔼' : '⏫'}</button>`;
   let h = '';
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
-    return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))} · <span class="key st-paid">bezahlt</span> <span class="key st-open">offen</span></span><span class="ordgrp">${orderBtn}</span></div>
-      <div class="card tight"><ul class="list">${all.slice(0, F.limit).map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, n) : e.status === 'geplant' ? dueRow(e, showTrip) : entryRow(e, showTrip)).join('')}</ul></div>
+    return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))} · <span class="key st-idea">geplant</span> <span class="key st-open">gebucht</span> <span class="key st-paid">bezahlt</span></span><span class="ordgrp">${orderBtn}</span></div>
+      <div class="card tight"><ul class="list">${all.slice(0, F.limit).map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, n) : kind(e) !== 'bezahlt' ? dueRow(e, showTrip) : entryRow(e, showTrip)).join('')}</ul></div>
       ${all.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${all.length - F.limit})</button>` : ''}`;
   }
+  if (idea.length) {
+    h += `<h2>Geplant (${idea.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(idea))} · Eingänge ${chf(inc(idea))} · noch nicht gebucht</span><span class="ordgrp">${orderBtn}</span></div>
+      <div class="card tight"><ul class="list">${idea.map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, idea.length) : dueRow(e, showTrip)).join('')}</ul></div>`;
+  }
   if (plan.length) {
-    h += `<h2>Geplant (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span><span class="ordgrp">${orderBtn}</span></div>
+    h += `<h2>Gebucht (${plan.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(plan))} · Eingänge ${chf(inc(plan))}</span><span class="ordgrp">${orderBtn}</span></div>
       <div class="card tight"><ul class="list">${plan.map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, plan.length) : dueRow(e, showTrip)).join('')}</ul></div>`;
   }
   if (done.length) {
-    h += `<h2>Erfolgt (${done.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(done))} · Eingänge ${chf(inc(done))}</span><span class="ordgrp">${orderBtn}</span></div>
+    h += `<h2>Bezahlt (${done.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(done))} · Eingänge ${chf(inc(done))}</span><span class="ordgrp">${orderBtn}</span></div>
       <div class="card tight"><ul class="list">${done.slice(0, F.limit).map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, Math.min(done.length, F.limit)) : entryRow(e, showTrip)).join('')}</ul></div>
       ${done.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${done.length - F.limit})</button>` : ''}`;
   }
@@ -585,7 +593,7 @@ function viewDetails() {
     const sum = k => all.reduce((a, s) => a + s[k], 0);
     h += `<div class="card"><div class="muted">Alle ${S.trips.length} Reisen</div><div class="kpis compact">${kpi('Kosten total', chf(sum('cost'), false))}${kpi('Bezahlt', chf(sum('paidNet'), false))}${kpi('Noch offen', chf(sum('planned'), false))}${kpi('Eingänge', chf(sum('inc') + sum('incPlanned'), false))}</div></div>`;
   }
-  h += `<div class="dfilt"><div class="seg" style="margin:0 0 var(--fgap)">${[['', 'Alle'], ['geplant', 'Geplant'], ['bezahlt', 'Erfolgt']].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+  h += `<div class="dfilt"><div class="seg" style="margin:0 0 var(--fgap)">${[['', 'Alle'], ...KINDS].map(([v, l]) => `<label><input type="radio" name="fstatus" data-f="status" value="${v}"${F.status === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <div class="filters">
     <input class="wide" type="search" placeholder="Suchen …" data-f="q" value="${esc(F.q)}">
     <div class="f3"><select data-f="cat" aria-label="Kategorie">${opts(S.settings.categories, F.cat, 'Kategorien')}</select>
@@ -749,7 +757,7 @@ function render() {
   /* ältere Adressen */
   if (name0 === 'home') name0 = 'trips';
   if (name0 === 'entries' || name0 === 'trip') name0 = 'details';
-  if (name0 === 'due') { name0 = 'details'; setCurrentTrip(''); F.status = 'geplant'; }
+  if (name0 === 'due') { name0 = 'details'; setCurrentTrip(''); F.status = 'gebucht'; }
   if (name0 === 'details' && arg) { setCurrentTrip(arg); arg = undefined; history.replaceState(null, '', '#/details'); }
   const name = routes[name0] ? name0 : 'trips';
   const y = scrollY, changed = lastHash !== location.hash;
@@ -807,7 +815,7 @@ function openBulk() {
     <label>Reise<select name="tripId">${keep}${opts(sortedTrips().map(t => [t.id, t.name]), '')}</select></label>
     <label id="bseg" class="${one && (tripById(one)?.segments || []).length ? '' : 'hide'}">Teilabschnitt<select name="segId">${keep}<option value="">– kein –</option>${one ? opts((tripById(one)?.segments || []).map(x => [x.id, x.name]), '') : ''}</select></label>
     <div class="grid2"><label>Kategorie<select name="cat">${keep}<option value="">– keine –</option>${opts(S.settings.categories, '')}</select></label>
-    <label>Status<select name="status">${keep}<option value="bezahlt">Bezahlt / erhalten</option><option value="geplant">Geplant / erwartet</option></select></label></div>
+    <label>Status<select name="status">${keep}<option value="geplant">Geplant (nicht gebucht)</option><option value="gebucht">Gebucht / erwartet</option><option value="bezahlt">Bezahlt / erhalten</option></select></label></div>
     <div class="grid2"><label>Zahlungsmittel<select name="method">${keep}<option value="">– keines –</option>${opts(S.settings.methods, '')}</select></label>
     <label>Datum<input type="date" name="date" min="2000-01-01" max="2099-12-31"></label></div>
     <label>Ereignis am<input type="date" name="evt" min="2000-01-01" max="2099-12-31"></label>
@@ -834,8 +842,9 @@ function openBulk() {
         if (!$('#bseg', f).classList.contains('hide') && v('segId') !== U) e.segId = v('segId');
         if (v('cat') !== U) e.cat = v('cat');
         if (v('method') !== U) e.method = v('method');
-        if (v('status') !== U && v('status') !== e.status) {
-          if (v('status') === 'bezahlt' && !(e.chf > 0)) skip++; else { e.status = v('status'); delete e.ord; }
+        if (v('status') !== U && v('status') !== kind(e)) {
+          if (v('status') === 'bezahlt' && !(e.chf > 0)) skip++;
+          else { e.status = v('status') === 'bezahlt' ? 'bezahlt' : 'geplant'; if (v('status') === 'geplant') e.plan = true; else delete e.plan; delete e.ord; }
         }
         if (v('date')) { if (e.date !== v('date')) delete e.ord; e.date = v('date'); }
         if (v('evt')) { if (e.evt !== v('evt')) delete e.ord; e.evt = v('evt'); }
@@ -861,7 +870,7 @@ function openEntry(id, preset = {}) {
   const platforms = [...new Set([...S.entries.map(x => x.platform).filter(Boolean), ...DEFAULT_PLATFORMS])].sort((a, b) => a.localeCompare(b, 'de'));
   const html = `<form id="ef" autocomplete="off"><h2>${id ? 'Buchung bearbeiten' : 'Neue Buchung'}</h2>
     ${seg('type', [['ausgabe', 'Ausgabe'], ['eingang', 'Eingang']], e.type)}
-    ${seg('status', [['bezahlt', 'Bezahlt'], ['geplant', 'Geplant']], e.status)}
+    ${seg('status', KINDS, kind(e))}
     <label>Reise<select name="tripId">${opts(sortedTrips().map(t => [t.id, t.name]), e.tripId)}</select></label>
     <label id="seglab" class="${(tripById(e.tripId)?.segments || []).length ? '' : 'hide'}">Teilabschnitt<select name="segId">${segOptsHTML(e.tripId, e.segId)}</select></label>
     <label>Bezeichnung<input name="text" value="${esc(e.text || '')}" placeholder="z. B. Anzahlung Hotel"></label>
@@ -887,11 +896,11 @@ function openEntry(id, preset = {}) {
       const fx = el('cur').value !== 'CHF';
       $$('.fxr', f).forEach(x => x.classList.toggle('hide', !fx));
       const t = f.elements.type.value, s = f.elements.status.value;
-      el('chf').required = s !== 'geplant';
-      $('#chflabel', f).textContent = s === 'geplant' ? 'Betrag CHF (optional)' : 'Betrag CHF';
-      el('chf').placeholder = s === 'geplant' ? 'noch offen' : '';
+      el('chf').required = s === 'bezahlt';
+      $('#chflabel', f).textContent = s !== 'bezahlt' ? 'Betrag CHF (optional)' : 'Betrag CHF';
+      el('chf').placeholder = s !== 'bezahlt' ? 'noch offen' : '';
       $('#platlab', f).classList.toggle('hide', t !== 'ausgabe');
-      $('#dlabel', f).textContent = t === 'eingang' ? (s === 'geplant' ? 'Erwartet am' : 'Eingang am') : (s === 'geplant' ? 'Fällig am' : 'Bezahlt am');
+      $('#dlabel', f).textContent = s === 'geplant' ? 'Geplant am' : t === 'eingang' ? (s === 'gebucht' ? 'Erwartet am' : 'Eingang am') : (s === 'gebucht' ? 'Fällig am' : 'Bezahlt am');
     };
     const loadRate = async manual => {
       const c = el('cur').value; if (c === 'CHF') return;
@@ -939,20 +948,21 @@ function openEntry(id, preset = {}) {
       ev.preventDefault();
       const badYear = v => v && !/^20\d\d-/.test(v); // Tippfehler wie 0027 statt 2027 abfangen
       if (badYear(el('date').value) || badYear(el('evt').value)) { toast('Bitte das Jahr prüfen (2000–2099)'); return; }
-      const planned = f.elements.status.value === 'geplant', raw = el('chf').value.trim();
+      const kd = f.elements.status.value, planned = kd !== 'bezahlt', raw = el('chf').value.trim();
       const c = planned && !raw ? 0 : num(el('chf').value);
       if (planned ? !(c >= 0) : !(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; }
       const curv = el('cur').value;
       const rec = {
-        id: old?.id || uid(), tripId: el('tripId').value, type: f.elements.type.value, status: f.elements.status.value,
+        id: old?.id || uid(), tripId: el('tripId').value, type: f.elements.type.value, status: planned ? 'geplant' : 'bezahlt', plan: kd === 'geplant',
         text: el('text').value.trim(), cat: el('cat').value, date: el('date').value, evt: el('evt').value || '', cur: curv,
         fx: curv !== 'CHF' ? num(el('fx').value) || 0 : 0, rate: curv !== 'CHF' ? num(el('rate').value) || 0 : 0,
         chf: round2(c), segId: (tripById(el('tripId').value)?.segments || []).length ? el('segId').value : '', method: el('method').value, party: el('party').value.trim(), note: el('note').value.trim(),
         platform: f.elements.type.value === 'ausgabe' ? el('platform').value.trim() : ''
       };
       if (curv !== 'CHF' && rec.rate) S.settings.rates[curv] = rec.rate;
-      if (old && (old.date !== rec.date || old.status !== rec.status || (old.evt || '') !== rec.evt)) delete old.ord; // neues Datum/Status: wieder nach Datum einreihen
-      if (old) Object.assign(old, rec); else { S.entries.push(rec); placeNew(rec); }
+      if (old && (old.date !== rec.date || kind(old) !== kd || (old.evt || '') !== rec.evt)) delete old.ord; // neues Datum/Status: wieder nach Datum einreihen
+      if (!rec.plan) delete rec.plan;
+      if (old) { delete old.plan; Object.assign(old, rec); } else { S.entries.push(rec); placeNew(rec); }
       save(); closeSheet(); render(); toast('Gespeichert');
     });
     el('text').focus();
@@ -1051,7 +1061,7 @@ function openPay(id) {
         e.rate = k; e.chf = round2(c); S.settings.rates[e.cur] = k;
       }
       if (f.chf) { const c = num(f.chf.value); if (!(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; } e.chf = round2(c); }
-      e.status = 'bezahlt'; e.date = f.date.value; e.method = f.method.value; delete e.ord;
+      e.status = 'bezahlt'; delete e.plan; e.date = f.date.value; e.method = f.method.value; delete e.ord;
       save(); closeSheet(); render(); toast(inc ? 'Eingang verbucht' : 'Als bezahlt verbucht');
     });
   });
@@ -1097,7 +1107,7 @@ function importJSON() {
 }
 async function exportCSV() {
   const head = ['Reise', 'Teilabschnitt', 'Datum', 'Ereignis', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Buchungsplattform', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
-  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.evt ? fmtDate(e.evt) : '', e.type === 'eingang' ? 'Eingang' : 'Ausgabe', e.status === 'geplant' ? 'geplant' : 'bezahlt', e.text, e.cat, e.method, e.party, e.platform || '', e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
+  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.evt ? fmtDate(e.evt) : '', e.type === 'eingang' ? 'Eingang' : 'Ausgabe', kind(e), e.text, e.cat, e.method, e.party, e.platform || '', e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
   await saveFile(`Ferienbudget-Buchungen-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'));
 }
 async function exportTripsCSV() {
@@ -1183,6 +1193,11 @@ function applySeedFixes() {
       S.entries.forEach(e => { e.date = fix(e.date); if (e.evt) e.evt = fix(e.evt); });
       done.push(f.key); n++; continue;
     }
+    if (f.planNoPrice) { // offene Buchungen ohne Betrag = noch nicht gebucht (neue Art «geplant»)
+      if (!S.trips.length) continue;
+      S.entries.forEach(e => { if (e.status === 'geplant' && !(e.chf > 0)) e.plan = true; });
+      done.push(f.key); n++; continue;
+    }
     if (f.guessPlatform) { // Buchungsplattform einmalig aus Bezeichnung/Notiz ergänzen; Airlines mit IATA-Code
       if (!S.trips.length) continue;
       S.entries.forEach(e => {
@@ -1215,7 +1230,7 @@ function applySeedFixes() {
         if (!sg) { sg = { id: uid(), name: a.seg, start: '', end: '' }; t.segments.push(sg); }
         segId = sg.id;
       }
-      S.entries.push({ id: uid(), tripId: t.id, segId, type: a.type || 'ausgabe', status: a.status || 'geplant', date: a.date, text: a.text, cat: a.cat || '', cur: 'CHF', fx: 0, rate: 0, chf: a.chf || 0, method: a.method || '', party: '', note: a.note || '' });
+      S.entries.push({ id: uid(), tripId: t.id, segId, type: a.type || 'ausgabe', status: a.status || 'geplant', ...(a.status || a.chf ? {} : { plan: true }), date: a.date, text: a.text, cat: a.cat || '', cur: 'CHF', fx: 0, rate: 0, chf: a.chf || 0, method: a.method || '', party: '', note: a.note || '' });
     }
     done.push(f.key); n++;
   }
@@ -1259,12 +1274,12 @@ const actions = {
   'sel-all': () => { const ids = F.vis; F.sel = F.sel.size >= ids.length ? new Set() : new Set(ids); render(); },
   'sel-edit': () => openBulk(),
   'sel-del': () => { const n = F.sel.size; if (!n || !confirm(`${n} Buchungen löschen?`)) return; S.entries = S.entries.filter(e => !F.sel.has(e.id)); F.sel = null; save(); render(); toast(`${n} gelöscht`); },
-  onelist: () => { S.settings.oneList = !S.settings.oneList; F.order = false; save(); render(); toast(S.settings.oneList ? 'Eine Liste: bezahlt grün, offen rot' : 'Getrennt: Geplant und Erfolgt'); },
+  onelist: () => { S.settings.oneList = !S.settings.oneList; F.order = false; save(); render(); toast(S.settings.oneList ? 'Eine Liste: geplant weiss, gebucht rot, bezahlt grün' : 'Getrennt: Geplant, Gebucht, Bezahlt'); },
   rev: () => { S.settings.rev = !S.settings.rev; save(); render(); toast(S.settings.rev ? 'Sortierung umgekehrt' : 'Sortierung normal'); },
   'del-entry': el => { if (confirm('Buchung löschen?')) { S.entries = S.entries.filter(e => e.id !== el.dataset.id); save(); closeSheet(); render(); toast('Gelöscht'); } },
   'toggle-segs': () => { S.settings.segsHidden = !S.settings.segsHidden; save(); render(); },
   'seg-filter': el => { F.seg = el.dataset.id; F.limit = 100; render(); },
-  'open-due': () => { setCurrentTrip(''); F.status = 'geplant'; nav('#/details'); render(); },
+  'open-due': () => { setCurrentTrip(''); F.status = 'gebucht'; nav('#/details'); render(); },
   'new-trip': () => openTrip(null),
   'edit-trip': el => openTrip(el.dataset.id),
   'del-trip': el => {
