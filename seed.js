@@ -492,5 +492,6 @@ const SEED_FIXES = [
  { key: 'plattform-iata#1', guessPlatform: true }, // Airlines mit IATA-Code, z. B. SWISS → SWISS (LX)
  { key: 'wla-bargeld#1', trip: 'W. Lahmy Azur', add: [ // Bezug vom Privatkonto (−) zum Eingang «Abheben» (+) – sonst sind die Kosten um 400 zu tief
    { text: 'Bargeldbezug Privatkonto', cat: 'Bargeldbezug', type: 'ausgabe', status: 'bezahlt', chf: 400, method: 'VISA Debit', date: '2026-10-21', note: 'Gegenbuchung zu «Abheben» (Bargeld)', skipIf: { cat: 'Bargeldbezug', chf: 400 } }
- ] }
+ ] },
+ { key: 'arten3#1', planNoPrice: true } // offene Buchungen ohne Betrag → «geplant» (noch nicht gebucht)
 ];
