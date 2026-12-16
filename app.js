@@ -287,7 +287,8 @@ function guessPlatform(e) {
   }
   return '';
 }
-const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${fmtDate(e.evt)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || ''), e.platform ? 'via ' + esc(e.platform) : ''].filter(Boolean).join(' · ');
+const evtText = e => e.evt ? fmtDate(e.evt) + (e.evtEnd && e.evtEnd !== e.evt ? ' – ' + fmtDate(e.evtEnd) + ` (${daysBetween(e.evt, e.evtEnd) + 1} T.)` : '') : '';
+const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${evtText(e)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || ''), e.platform ? 'via ' + esc(e.platform) : ''].filter(Boolean).join(' · ');
 /* Eine Liste: bezahlt grün, gebucht rot, geplant weiss hinterlegt */
 const stCls = e => S.settings.oneList ? { bezahlt: ' st-paid', gebucht: ' st-open', geplant: ' st-idea' }[kind(e)] : '';
 function entryRow(e, showTrip = true) {
@@ -818,7 +819,8 @@ function openBulk() {
     <label>Status<select name="status">${keep}<option value="geplant">Geplant (nicht gebucht)</option><option value="gebucht">Gebucht / erwartet</option><option value="bezahlt">Bezahlt / erhalten</option></select></label></div>
     <div class="grid2"><label>Zahlungsmittel<select name="method">${keep}<option value="">– keines –</option>${opts(S.settings.methods, '')}</select></label>
     <label>Datum<input type="date" name="date" min="2000-01-01" max="2099-12-31"></label></div>
-    <label>Ereignis am<input type="date" name="evt" min="2000-01-01" max="2099-12-31"></label>
+    <div class="grid2"><label>Ereignis am<input type="date" name="evt" min="2000-01-01" max="2099-12-31"></label>
+    <label>bis<input type="date" name="evtEnd" min="2000-01-01" max="2099-12-31"></label></div>
     ${nOut ? `<label>Buchungsplattform <span class="muted small">(nur Ausgaben)</span><input name="platform" list="platforms" placeholder="unverändert"></label>
     <datalist id="platforms">${platforms.map(p => `<option value="${esc(p)}">`).join('')}</datalist>` : ''}
     <label>Person / Gegenpartei<input name="party" list="parties" placeholder="unverändert"></label>
@@ -834,7 +836,7 @@ function openBulk() {
     f.addEventListener('submit', ev => {
       ev.preventDefault();
       const v = n => el(n) ? el(n).value : U, bad = x => x && !/^20\d\d-/.test(x);
-      if (bad(v('date')) || bad(v('evt'))) { toast('Bitte das Jahr prüfen (2000–2099)'); return; }
+      if (bad(v('date')) || bad(v('evt')) || bad(v('evtEnd'))) { toast('Bitte das Jahr prüfen (2000–2099)'); return; }
       let n = 0, skip = 0;
       for (const e of es) {
         const before = JSON.stringify(e);
@@ -848,6 +850,7 @@ function openBulk() {
         }
         if (v('date')) { if (e.date !== v('date')) delete e.ord; e.date = v('date'); }
         if (v('evt')) { if (e.evt !== v('evt')) delete e.ord; e.evt = v('evt'); }
+        if (v('evtEnd') && e.evt && v('evtEnd') >= e.evt) e.evtEnd = v('evtEnd') === e.evt ? '' : v('evtEnd');
         if (e.type === 'ausgabe' && el('platform') && v('platform').trim()) e.platform = v('platform').trim();
         if (v('party').trim()) e.party = v('party').trim();
         if (JSON.stringify(e) !== before) n++;
@@ -876,7 +879,8 @@ function openEntry(id, preset = {}) {
     <label>Bezeichnung<input name="text" value="${esc(e.text || '')}" placeholder="z. B. Anzahlung Hotel"></label>
     <div class="grid2"><label>Kategorie<select name="cat">${opts(S.settings.categories, e.cat, '–')}</select></label>
     <label><span id="dlabel">Datum</span><input type="date" name="date" value="${esc(e.date)}" min="2000-01-01" max="2099-12-31" required></label></div>
-    <label>Ereignis am <span class="muted small">(bei Dauer Beginn, optional)</span><input type="date" name="evt" value="${esc(e.evt || '')}" min="2000-01-01" max="2099-12-31"></label>
+    <div class="grid2"><label>Ereignis am <span class="muted small">(optional)</span><input type="date" name="evt" value="${esc(e.evt || '')}" min="2000-01-01" max="2099-12-31"></label>
+    <label>bis <span class="muted small">(bei Dauer)</span><input type="date" name="evtEnd" value="${esc(e.evtEnd || '')}" min="2000-01-01" max="2099-12-31"></label></div>
     <div class="grid2"><label>Währung<select name="cur">${opts(curs, cur)}</select></label>
     <label class="fxr">Betrag (Fremdwährung)<input name="fx" inputmode="decimal" value="${e.fx ? e.fx : ''}"></label></div>
     <div class="grid2"><label class="fxr">Kurs (CHF je 1)<input name="rate" inputmode="decimal" value="${e.rate ? e.rate : ''}"></label>
@@ -947,14 +951,16 @@ function openEntry(id, preset = {}) {
     f.addEventListener('submit', ev => {
       ev.preventDefault();
       const badYear = v => v && !/^20\d\d-/.test(v); // Tippfehler wie 0027 statt 2027 abfangen
-      if (badYear(el('date').value) || badYear(el('evt').value)) { toast('Bitte das Jahr prüfen (2000–2099)'); return; }
+      if (badYear(el('date').value) || badYear(el('evt').value) || badYear(el('evtEnd').value)) { toast('Bitte das Jahr prüfen (2000–2099)'); return; }
+      if (el('evtEnd').value && !el('evt').value) { toast('Bitte zuerst den Beginn («Ereignis am») eingeben'); return; }
+      if (el('evtEnd').value && el('evtEnd').value < el('evt').value) { toast('Das Ende liegt vor dem Beginn'); return; }
       const kd = f.elements.status.value, planned = kd !== 'bezahlt', raw = el('chf').value.trim();
       const c = planned && !raw ? 0 : num(el('chf').value);
       if (planned ? !(c >= 0) : !(c > 0)) { toast('Bitte einen Betrag in CHF eingeben'); return; }
       const curv = el('cur').value;
       const rec = {
         id: old?.id || uid(), tripId: el('tripId').value, type: f.elements.type.value, status: planned ? 'geplant' : 'bezahlt', plan: kd === 'geplant',
-        text: el('text').value.trim(), cat: el('cat').value, date: el('date').value, evt: el('evt').value || '', cur: curv,
+        text: el('text').value.trim(), cat: el('cat').value, date: el('date').value, evt: el('evt').value || '', evtEnd: (el('evt').value && el('evtEnd').value !== el('evt').value && el('evtEnd').value) || '', cur: curv,
         fx: curv !== 'CHF' ? num(el('fx').value) || 0 : 0, rate: curv !== 'CHF' ? num(el('rate').value) || 0 : 0,
         chf: round2(c), segId: (tripById(el('tripId').value)?.segments || []).length ? el('segId').value : '', method: el('method').value, party: el('party').value.trim(), note: el('note').value.trim(),
         platform: f.elements.type.value === 'ausgabe' ? el('platform').value.trim() : ''
@@ -1106,8 +1112,8 @@ function importJSON() {
   });
 }
 async function exportCSV() {
-  const head = ['Reise', 'Teilabschnitt', 'Datum', 'Ereignis', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Buchungsplattform', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
-  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.evt ? fmtDate(e.evt) : '', e.type === 'eingang' ? 'Eingang' : 'Ausgabe', kind(e), e.text, e.cat, e.method, e.party, e.platform || '', e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
+  const head = ['Reise', 'Teilabschnitt', 'Datum', 'Ereignis', 'Ereignis bis', 'Typ', 'Status', 'Bezeichnung', 'Kategorie', 'Zahlungsmittel', 'Person', 'Buchungsplattform', 'Währung', 'Betrag Währung', 'Kurs', 'CHF', 'Notiz'];
+  const rows = [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).map(e => [tripById(e.tripId)?.name || '', segById(tripById(e.tripId), e.segId)?.name || '', fmtDate(e.date), e.evt ? fmtDate(e.evt) : '', e.evtEnd ? fmtDate(e.evtEnd) : '', e.type === 'eingang' ? 'Eingang' : 'Ausgabe', kind(e), e.text, e.cat, e.method, e.party, e.platform || '', e.cur, e.fx || '', e.rate || '', e.chf.toFixed(2), e.note]);
   await saveFile(`Ferienbudget-Buchungen-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'));
 }
 async function exportTripsCSV() {
@@ -1190,7 +1196,7 @@ function applySeedFixes() {
     if (f.renameMethods) { renameMethods(); done.push(f.key); n++; continue; }
     if (f.fixYears) { // zweistellige Jahre (z. B. 0027) → 2027
       const fix = v => (/^00\d\d-/.test(v || '') ? '20' + v.slice(2) : v);
-      S.entries.forEach(e => { e.date = fix(e.date); if (e.evt) e.evt = fix(e.evt); });
+      S.entries.forEach(e => { e.date = fix(e.date); if (e.evt) e.evt = fix(e.evt); if (e.evtEnd) e.evtEnd = fix(e.evtEnd); });
       done.push(f.key); n++; continue;
     }
     if (f.planNoPrice) { // offene Buchungen ohne Betrag = noch nicht gebucht (neue Art «geplant»)
