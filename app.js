@@ -550,7 +550,7 @@ function entriesListHTML() {
   let h = '';
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
-    return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))} · <span class="key st-idea">geplant</span> <span class="key st-open">gebucht</span> <span class="key st-paid">bezahlt</span></span><span class="ordgrp">${orderBtn}</span></div>
+    return `<h2>Buchungen (${all.length})</h2><div class="row-flex" style="margin:0 4px 8px;align-items:center"><span class="muted small">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))}<span class="keys"><span class="key st-idea">geplant</span><span class="key st-open">gebucht</span><span class="key st-paid">bezahlt</span></span></span><span class="ordgrp">${orderBtn}</span></div>
       <div class="card tight"><ul class="list">${all.slice(0, F.limit).map((e, i) => F.sel ? selRow(e, showTrip) : F.order ? orderRow(e, showTrip, i, n) : kind(e) !== 'bezahlt' ? dueRow(e, showTrip) : entryRow(e, showTrip)).join('')}</ul></div>
       ${all.length > F.limit ? `<button class="btn sec block" data-act="more">Mehr anzeigen (${all.length - F.limit})</button>` : ''}`;
   }
