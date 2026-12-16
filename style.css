@@ -235,7 +235,9 @@ h2.fold .fold-act { color: var(--accent); text-transform: none; letter-spacing: 
 .key { display: inline-block; padding: 0 6px; border-radius: 6px; color: var(--text); }
 .key.st-paid { background: color-mix(in srgb, var(--good) 40%, var(--surface)); }
 .key.st-open { background: color-mix(in srgb, var(--bad) 40%, var(--surface)); }
-.key.st-idea { background: #fff; border: 1px solid var(--line); }
+.key.st-idea { background: #fff; color: #1c1c1e; border: 1px solid var(--line); }
+.keys { display: flex; flex-wrap: nowrap; gap: 6px; margin-top: 4px; }
+.keys .key { margin: 0; white-space: nowrap; }
 .ordbtn { min-width: 38px; padding: 4px 0; font-size: 17px; line-height: 1.2; flex: none; }
 .ordbtns { display: flex; gap: 6px; flex: none; }
 .ordbtns .btn[disabled] { opacity: .3; }
