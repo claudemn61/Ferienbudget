@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 /* =========================================================
    Hilfsfunktionen
@@ -360,7 +360,7 @@ function dueRow(e, showTrip = true) {
     <div class="row-sub">${fmtDate(e.date)} ${dueTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">Preis offen</span>'}</div>
     <div class="row-sub">${fx}</div>
-    <button class="btn small ${e.type === 'eingang' ? 'recv' : 'paybtn'}" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'erhalten' : 'bezahlen'}</button></div></li>`;
+    ${kind(e) === 'geplant' ? '' : `<button class="btn small ${e.type === 'eingang' ? 'recv' : 'paybtn'}" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'erhalten' : 'bezahlen'}</button>`}</div></li>`;
 }
 
 /* ---------- Diagramme (SVG/HTML, ohne Bibliothek) ---------- */
