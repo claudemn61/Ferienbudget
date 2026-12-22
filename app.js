@@ -700,6 +700,10 @@ function viewSettings() {
       <p class="muted small" style="margin-top:0">Alle Daten liegen nur auf diesem Gerät. Letztes Backup: <b>${bk}</b></p>
       <button class="btn block" data-act="export-json">Backup speichern (JSON)</button>
       <button class="btn sec block" data-act="import-json">Backup wiederherstellen</button></div>
+    <h2>Erinnerungen</h2><div class="card">
+      <p class="muted small" style="margin-top:0">Gebuchte Zahlungen: Kalendereintrag am Fälligkeitstag mit Hinweis am Vortag und am Tag selbst um 9 Uhr. Beim Öffnen der App erscheint einmal pro Tag ein Hinweis auf Zahlungen, die in den nächsten 7 Tagen fällig oder überfällig sind.</p>
+      <button class="btn sec block" data-act="ics-all">📅 Alle gebuchten Zahlungen in Kalender (${remindable().length})</button>
+      ${window.Notification ? (Notification.permission === 'granted' ? '<p class="muted small" style="margin-bottom:0">✓ Mitteilungen beim Öffnen sind erlaubt.</p>' : `<button class="btn sec block" data-act="ask-notify">🔔 Mitteilungen beim Öffnen erlauben</button>`) : '<p class="muted small" style="margin-bottom:0">iOS-Mitteilungen gibt es nur in der App vom Home-Bildschirm (ab iOS 16.4); der Hinweis in der App erscheint trotzdem.</p>'}</div>
     <h2>Export / Import (CSV)</h2><div class="card">
       <button class="btn sec block" data-act="export-csv">Buchungen exportieren</button>
       <button class="btn sec block" data-act="export-trips-csv">Zusammenfassung exportieren</button>
@@ -893,6 +897,7 @@ function openEntry(id, preset = {}) {
     <datalist id="parties">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
     <label>Notiz<textarea name="note" rows="2">${esc(e.note || '')}</textarea></label>
     <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Speichern</button></div>
+    ${id && kind(e) === 'gebucht' && e.date ? `<button type="button" class="btn sec block" data-act="ics-one" data-id="${id}" style="margin-top:10px">📅 Erinnerung in Kalender (fällig ${fmtDate(e.date)})</button>` : ''}
     ${id ? `<div class="btns"><button type="button" class="btn sec" data-act="dup" data-id="${id}">Duplizieren</button><button type="button" class="btn danger" data-act="del-entry" data-id="${id}">Löschen</button></div>` : ''}</form>`;
   sheet(html, sh => {
     const f = $('#ef', sh), el = n => f.elements[n];
@@ -1076,6 +1081,54 @@ function openPay(id) {
 /* =========================================================
    Dateien: Export / Import
    ========================================================= */
+/* ---------- Erinnerungen: Kalender (.ics) und Mitteilung beim Öffnen ---------- */
+const icsEsc = v => String(v || '').replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n');
+const icsDate = d => d.replace(/-/g, '');
+function icsEvent(e) {
+  const t = tripById(e.tripId), amt = e.chf ? chf(e.chf) : 'Betrag offen';
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const desc = [t?.name, amt, e.cur && e.cur !== 'CHF' && e.fx ? `${e.cur} ${nf2.format(e.fx)}` : '', e.method, e.platform ? 'via ' + e.platform : '', e.note].filter(Boolean).join('\n');
+  const title = `${e.type === 'eingang' ? 'Erwartet' : 'Fällig'}: ${e.text || e.cat || 'Zahlung'} (${amt})`;
+  return ['BEGIN:VEVENT', `UID:${e.id}@ferienbudget`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${icsDate(e.date)}`, `DTEND;VALUE=DATE:${icsDate(addDays(e.date, 1))}`,
+    `SUMMARY:${icsEsc(title)}`, `DESCRIPTION:${icsEsc(desc)}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(title)}`, 'TRIGGER:-PT15H', 'END:VALARM', // Vortag 9 Uhr
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(title)}`, 'TRIGGER:PT9H', 'END:VALARM', // Fälligkeitstag 9 Uhr
+    'END:VEVENT'].join('\r\n');
+}
+function openIcs(list, name) {
+  if (!list.length) { toast('Keine gebuchten Zahlungen mit Fälligkeit'); return; }
+  const txt = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ferienbudget//DE', 'CALSCALE:GREGORIAN', ...list.map(icsEvent), 'END:VCALENDAR'].join('\r\n');
+  if (matchMedia('(pointer:coarse)').matches) { // iPhone/iPad: öffnet «Zum Kalender hinzufügen»
+    const a = document.createElement('a'); a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(txt);
+    document.body.appendChild(a); a.click(); a.remove();
+  } else saveFile(name, 'text/calendar;charset=utf-8', txt);
+}
+const remindable = () => S.entries.filter(e => kind(e) === 'gebucht' && e.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
+/* Beim Öffnen: einmal pro Tag auf überfällige und bald fällige gebuchte Zahlungen hinweisen */
+async function dueNotice() {
+  const d = today(), lim = addDays(d, 7);
+  const due = S.entries.filter(e => kind(e) === 'gebucht' && e.type === 'ausgabe' && e.date <= lim).sort((a, b) => a.date.localeCompare(b.date));
+  if (!due.length || S.settings.notifyDay === d) return;
+  S.settings.notifyDay = d; save();
+  const late = due.filter(e => e.date < d).length, sum = due.reduce((a, e) => a + e.chf, 0);
+  const head = `${due.length} Zahlung${due.length > 1 ? 'en' : ''} ${late ? `(${late} überfällig) ` : ''}fällig bis ${fmtDate(lim)}: ${chf(sum, false)}`;
+  const body = due.slice(0, 5).map(e => `${fmtDate(e.date)} ${e.text || e.cat} ${e.chf ? chf(e.chf, false) : ''}`).join('\n') + (due.length > 5 ? `\n… und ${due.length - 5} weitere` : '');
+  toast(head + ' – hier tippen', () => actions['open-due']());
+  try {
+    if (window.Notification && Notification.permission === 'granted') {
+      const reg = await navigator.serviceWorker?.ready;
+      if (reg) reg.showNotification('Ferienbudget: ' + head, { body, tag: 'due', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' });
+    }
+  } catch { /* optional */ }
+}
+async function askNotify() {
+  if (!window.Notification) { toast('Mitteilungen gehen nur in der App vom Home-Bildschirm (ab iOS 16.4)'); return; }
+  const r = await Notification.requestPermission();
+  S.settings.notifyDay = ''; save(); render();
+  toast(r === 'granted' ? 'Mitteilungen erlaubt' : 'Mitteilungen nicht erlaubt (in den iOS-Einstellungen änderbar)');
+  if (r === 'granted') dueNotice();
+}
+
 async function saveFile(name, mime, text) {
   const blob = new Blob([text], { type: mime });
   const file = new File([blob], name, { type: mime });
@@ -1279,6 +1332,9 @@ const actions = {
   'sel-toggle': el => { const id = el.dataset.id; F.sel.has(id) ? F.sel.delete(id) : F.sel.add(id); el.classList.toggle('on', F.sel.has(id)); $('.chk', el).textContent = F.sel.has(id) ? '✓' : ''; selBar(); },
   'sel-all': () => { const ids = F.vis; F.sel = F.sel.size >= ids.length ? new Set() : new Set(ids); render(); },
   'sel-edit': () => openBulk(),
+  'ics-one': el => { const e = S.entries.find(x => x.id === el.dataset.id); if (e) openIcs([e], `Ferienbudget-${(e.text || 'Zahlung').replace(/[^\w-]+/g, '_')}.ics`); },
+  'ics-all': () => openIcs(remindable(), `Ferienbudget-Faelligkeiten-${today()}.ics`),
+  'ask-notify': () => askNotify(),
   'sel-del': () => { const n = F.sel.size; if (!n || !confirm(`${n} Buchungen löschen?`)) return; S.entries = S.entries.filter(e => !F.sel.has(e.id)); F.sel = null; save(); render(); toast(`${n} gelöscht`); },
   onelist: () => { S.settings.oneList = !S.settings.oneList; F.order = false; save(); render(); toast(S.settings.oneList ? 'Eine Liste: geplant weiss, gebucht rot, bezahlt grün' : 'Getrennt: Geplant, Gebucht, Bezahlt'); },
   rev: () => { S.settings.rev = !S.settings.rev; save(); render(); toast(S.settings.rev ? 'Sortierung umgekehrt' : 'Sortierung normal'); },
@@ -1374,6 +1430,7 @@ async function init() {
   navigator.storage?.persist?.().catch(() => {});
   render();
   if (seeded) toast(`${seeded} Buchungen aus der Vorlage ergänzt`);
+  else setTimeout(dueNotice, 800);
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').then(reg => {
       reg.addEventListener('updatefound', () => {

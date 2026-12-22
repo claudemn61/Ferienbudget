@@ -24,6 +24,15 @@ self.addEventListener('activate', e => {
   );
 });
 
+/* Tippen auf die Fälligkeits-Mitteilung öffnet die App bei den offenen Zahlungen */
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    const c = cs[0]; if (c) { c.navigate?.('./#/due'); return c.focus(); }
+    return self.clients.openWindow('./#/due');
+  }));
+});
+
 self.addEventListener('message', e => {
   if (e.data === 'skipWaiting') self.skipWaiting();
 });
