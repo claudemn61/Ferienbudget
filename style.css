@@ -297,3 +297,5 @@ h2.fold .fold-act { color: var(--accent); text-transform: none; letter-spacing: 
 body.selecting { padding-bottom: calc(140px + var(--safe-b)); }
 #selbar .btn.small { padding: 7px 10px; }
 .gcal { margin: 8px -14px; border-bottom: 1px solid var(--line); } .gcal .row { cursor: default; padding: 8px 14px; } a.btn { text-decoration: none; }
+.tag.cal { background: color-mix(in srgb, var(--good) 22%, var(--surface)); color: var(--text); }
+.tag.calold { background: var(--warn-bg); color: var(--warn-ink); }
