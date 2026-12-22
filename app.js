@@ -996,6 +996,7 @@ function openTrip(id) {
     <div class="grid2"><label>Beginn<input type="date" name="start" value="${esc(t.start)}" required></label><label>Ende<input type="date" name="end" value="${esc(t.end)}" required></label></div>
     <div class="grid2"><label>Personen<input name="persons" inputmode="numeric" value="${t.persons || ''}" required></label><label>Budget CHF (optional)<input name="budget" inputmode="decimal" value="${t.budget || ''}"></label></div>
     <label>Gruppe (optional)<input name="group" list="groups" value="${esc(t.group || '')}" placeholder="automatisch: ${esc(autoGroup(t.name || 'Name'))}"></label>
+    <label>Google-Kalender <span class="muted small">(optional: Kalender-ID oder Link aus Google Kalender)</span><input name="gcal" value="${esc(t.gcal || '')}" placeholder="…@group.calendar.google.com" autocapitalize="off" spellcheck="false"></label>
     <datalist id="groups">${[...new Set(S.trips.map(tripGroup))].sort().map(g => `<option value="${esc(g)}">`).join('')}</datalist>
     ${hasExp ? '' : `<label>Pauschale Gesamtkosten CHF (nur ohne erfasste Ausgaben)<input name="legacy" inputmode="decimal" value="${t.legacyTotal || ''}"></label>`}
     <label>Notiz<textarea name="notes" rows="2">${esc(t.notes || '')}</textarea></label>
@@ -1020,7 +1021,7 @@ function openTrip(id) {
       if (g('end') < g('start')) { toast('Das Ende liegt vor dem Beginn'); return; }
       const segments = $$('.segrow', f).map(r => ({ id: r.dataset.id, name: $('.sn', r).value.trim(), start: $('.ss', r).value, end: $('.se', r).value })).filter(s => s.name);
       if (segments.some(s => s.start && s.end && s.end < s.start)) { toast('Ein Teilabschnitt endet vor seinem Beginn'); return; }
-      const rec = { segments, id: old?.id || uid(), name: g('name').trim(), start: g('start'), end: g('end'), persons: Math.max(parseInt(g('persons'), 10) || 1, 1), budget: num(g('budget')) || 0, group: g('group').trim(), notes: g('notes').trim(), legacyTotal: f.elements.legacy ? (num(g('legacy')) || 0) : (old?.legacyTotal || 0) };
+      const rec = { segments, id: old?.id || uid(), name: g('name').trim(), start: g('start'), end: g('end'), persons: Math.max(parseInt(g('persons'), 10) || 1, 1), budget: num(g('budget')) || 0, group: g('group').trim(), gcal: parseGcal(g('gcal')), notes: g('notes').trim(), legacyTotal: f.elements.legacy ? (num(g('legacy')) || 0) : (old?.legacyTotal || 0) };
       const keep = new Set(segments.map(s => s.id));
       S.entries.forEach(e => { if (e.tripId === rec.id && e.segId && !keep.has(e.segId)) e.segId = ''; });
       if (old) Object.assign(old, rec); else S.trips.push(rec);
@@ -1103,12 +1104,19 @@ function openIcs(list, name) {
   // iPhone/iPad: Teilen-Menü mit der .ics-Datei (CalenGoo, «In Dateien sichern» …); Mac: Download, öffnet den Kalender
   saveFile(name, 'text/calendar', txt);
 }
-/* Google Kalender: Link öffnet den ausgefüllten Termin (ganztägig am Fälligkeitstag) */
+/* Kalender-ID aus eingefügtem Google-Link (…?src=ID…) oder direkt die ID */
+function parseGcal(v) {
+  v = (v || '').trim(); if (!v) return '';
+  try { const u = new URL(v); const src = u.searchParams.get('src') || u.searchParams.get('cid'); if (src) return src; } catch { /* keine URL */ }
+  return decodeURIComponent(v);
+}
+/* Google Kalender: Link öffnet den ausgefüllten Termin (ganztägig am Fälligkeitstag), bei hinterlegter ID im Kalender der Reise */
 function gcalUrl(e) {
   const t = tripById(e.tripId), amt = e.chf ? chf(e.chf) : 'Betrag offen';
   const title = `${e.type === 'eingang' ? 'Erwartet' : 'Fällig'}: ${e.text || e.cat || 'Zahlung'} (${amt})`;
   const details = [t?.name, amt, e.cur && e.cur !== 'CHF' && e.fx ? `${e.cur} ${nf2.format(e.fx)}` : '', e.method, e.platform ? 'via ' + e.platform : '', e.note, '(aus Ferienbudget)'].filter(Boolean).join('\n');
   const q = new URLSearchParams({ action: 'TEMPLATE', text: title, dates: `${icsDate(e.date)}/${icsDate(addDays(e.date, 1))}`, details });
+  if (t?.gcal) q.set('src', t.gcal);
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
 const gcalLink = (e, label, cls = 'btn sec block') => `<a class="${cls}" href="${esc(gcalUrl(e))}" target="_blank" rel="noopener" data-gcal="${e.id}">${label}</a>`;
