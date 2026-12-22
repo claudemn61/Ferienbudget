@@ -296,3 +296,4 @@ h2.fold .fold-act { color: var(--accent); text-transform: none; letter-spacing: 
 @media (min-width: 700px) { #selbar { left: 50%; right: auto; transform: translateX(-50%); } }
 body.selecting { padding-bottom: calc(140px + var(--safe-b)); }
 #selbar .btn.small { padding: 7px 10px; }
+.gcal { margin: 8px -14px; border-bottom: 1px solid var(--line); } .gcal .row { cursor: default; padding: 8px 14px; } a.btn { text-decoration: none; }

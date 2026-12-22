@@ -701,8 +701,9 @@ function viewSettings() {
       <button class="btn block" data-act="export-json">Backup speichern (JSON)</button>
       <button class="btn sec block" data-act="import-json">Backup wiederherstellen</button></div>
     <h2>Erinnerungen</h2><div class="card">
-      <p class="muted small" style="margin-top:0">Gebuchte Zahlungen: Kalendereintrag am Fälligkeitstag mit Hinweis am Vortag und am Tag selbst um 9 Uhr. Beim Öffnen der App erscheint einmal pro Tag ein Hinweis auf Zahlungen, die in den nächsten 7 Tagen fällig oder überfällig sind.</p>
-      <button class="btn sec block" data-act="ics-all">📅 Alle gebuchten Zahlungen in Kalender (${remindable().length})</button>
+      <p class="muted small" style="margin-top:0">Gebuchte Zahlungen als ganztägiger Termin am Fälligkeitstag in Google Kalender eintragen (die Hinweise kommen von den Benachrichtigungen deines Google-Kalenders). Beim Öffnen der App erscheint einmal pro Tag ein Hinweis auf Zahlungen, die in den nächsten 7 Tagen fällig oder überfällig sind.</p>
+      ${remindable().length ? `<ul class="list gcal">${remindable().map(e => `<li class="row"><div class="row-main"><div class="row-title">${esc(e.text || e.cat || 'Zahlung')}</div><div class="row-sub">${fmtDate(e.date)} · ${esc(tripById(e.tripId)?.name || '')} · ${e.chf ? chf(e.chf) : 'Betrag offen'}</div></div>${gcalLink(e, '📅 Google', 'btn sec small')}</li>`).join('')}</ul>` : '<p class="muted small">Keine künftigen gebuchten Zahlungen.</p>'}
+      <button class="btn sec block small" data-act="ics-all"${remindable().length ? '' : ' disabled'}>Alle als Kalenderdatei (.ics) teilen</button>
       ${window.Notification ? (Notification.permission === 'granted' ? '<p class="muted small" style="margin-bottom:0">✓ Mitteilungen beim Öffnen sind erlaubt.</p>' : `<button class="btn sec block" data-act="ask-notify">🔔 Mitteilungen beim Öffnen erlauben</button>`) : '<p class="muted small" style="margin-bottom:0">iOS-Mitteilungen gibt es nur in der App vom Home-Bildschirm (ab iOS 16.4); der Hinweis in der App erscheint trotzdem.</p>'}</div>
     <h2>Export / Import (CSV)</h2><div class="card">
       <button class="btn sec block" data-act="export-csv">Buchungen exportieren</button>
@@ -897,7 +898,8 @@ function openEntry(id, preset = {}) {
     <datalist id="parties">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
     <label>Notiz<textarea name="note" rows="2">${esc(e.note || '')}</textarea></label>
     <div class="btns"><button type="button" class="btn sec" data-act="close">Abbrechen</button><button class="btn" type="submit">Speichern</button></div>
-    ${id && kind(e) === 'gebucht' && e.date ? `<button type="button" class="btn sec block" data-act="ics-one" data-id="${id}" style="margin-top:10px">📅 Erinnerung in Kalender (fällig ${fmtDate(e.date)})</button>` : ''}
+    ${id && kind(e) === 'gebucht' && e.date ? `<div style="margin-top:10px">${gcalLink(e, `📅 In Google Kalender (fällig ${fmtDate(e.date)})`)}</div>
+      <button type="button" class="btn sec block small" data-act="ics-one" data-id="${id}" style="margin-top:6px">Als Kalenderdatei (.ics) teilen</button>` : ''}
     ${id ? `<div class="btns"><button type="button" class="btn sec" data-act="dup" data-id="${id}">Duplizieren</button><button type="button" class="btn danger" data-act="del-entry" data-id="${id}">Löschen</button></div>` : ''}</form>`;
   sheet(html, sh => {
     const f = $('#ef', sh), el = n => f.elements[n];
@@ -1101,6 +1103,15 @@ function openIcs(list, name) {
   // iPhone/iPad: Teilen-Menü mit der .ics-Datei (CalenGoo, «In Dateien sichern» …); Mac: Download, öffnet den Kalender
   saveFile(name, 'text/calendar', txt);
 }
+/* Google Kalender: Link öffnet den ausgefüllten Termin (ganztägig am Fälligkeitstag) */
+function gcalUrl(e) {
+  const t = tripById(e.tripId), amt = e.chf ? chf(e.chf) : 'Betrag offen';
+  const title = `${e.type === 'eingang' ? 'Erwartet' : 'Fällig'}: ${e.text || e.cat || 'Zahlung'} (${amt})`;
+  const details = [t?.name, amt, e.cur && e.cur !== 'CHF' && e.fx ? `${e.cur} ${nf2.format(e.fx)}` : '', e.method, e.platform ? 'via ' + e.platform : '', e.note, '(aus Ferienbudget)'].filter(Boolean).join('\n');
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: title, dates: `${icsDate(e.date)}/${icsDate(addDays(e.date, 1))}`, details });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+const gcalLink = (e, label, cls = 'btn sec block') => `<a class="${cls}" href="${esc(gcalUrl(e))}" target="_blank" rel="noopener">${label}</a>`;
 const remindable = () => S.entries.filter(e => kind(e) === 'gebucht' && e.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
 /* Beim Öffnen: einmal pro Tag auf überfällige und bald fällige gebuchte Zahlungen hinweisen */
 async function dueNotice() {
