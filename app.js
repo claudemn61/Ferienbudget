@@ -1098,10 +1098,8 @@ function icsEvent(e) {
 function openIcs(list, name) {
   if (!list.length) { toast('Keine gebuchten Zahlungen mit Fälligkeit'); return; }
   const txt = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ferienbudget//DE', 'CALSCALE:GREGORIAN', ...list.map(icsEvent), 'END:VCALENDAR'].join('\r\n');
-  if (matchMedia('(pointer:coarse)').matches) { // iPhone/iPad: öffnet «Zum Kalender hinzufügen»
-    const a = document.createElement('a'); a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(txt);
-    document.body.appendChild(a); a.click(); a.remove();
-  } else saveFile(name, 'text/calendar;charset=utf-8', txt);
+  // iPhone/iPad: Teilen-Menü mit der .ics-Datei (CalenGoo, «In Dateien sichern» …); Mac: Download, öffnet den Kalender
+  saveFile(name, 'text/calendar', txt);
 }
 const remindable = () => S.entries.filter(e => kind(e) === 'gebucht' && e.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
 /* Beim Öffnen: einmal pro Tag auf überfällige und bald fällige gebuchte Zahlungen hinweisen */
@@ -1332,7 +1330,7 @@ const actions = {
   'sel-toggle': el => { const id = el.dataset.id; F.sel.has(id) ? F.sel.delete(id) : F.sel.add(id); el.classList.toggle('on', F.sel.has(id)); $('.chk', el).textContent = F.sel.has(id) ? '✓' : ''; selBar(); },
   'sel-all': () => { const ids = F.vis; F.sel = F.sel.size >= ids.length ? new Set() : new Set(ids); render(); },
   'sel-edit': () => openBulk(),
-  'ics-one': el => { const e = S.entries.find(x => x.id === el.dataset.id); if (e) openIcs([e], `Ferienbudget-${(e.text || 'Zahlung').replace(/[^\w-]+/g, '_')}.ics`); },
+  'ics-one': el => { const e = S.entries.find(x => x.id === el.dataset.id); if (e) openIcs([e], `Erinnerung-${(e.text || 'Zahlung').replace(/[^\w-]+/g, '_').slice(0, 40)}.ics`); },
   'ics-all': () => openIcs(remindable(), `Ferienbudget-Faelligkeiten-${today()}.ics`),
   'ask-notify': () => askNotify(),
   'sel-del': () => { const n = F.sel.size; if (!n || !confirm(`${n} Buchungen löschen?`)) return; S.entries = S.entries.filter(e => !F.sel.has(e.id)); F.sel = null; save(); render(); toast(`${n} gelöscht`); },
