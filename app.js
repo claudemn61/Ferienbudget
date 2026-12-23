@@ -192,6 +192,8 @@ const KINDS = [['geplant', 'Geplant'], ['gebucht', 'Gebucht'], ['bezahlt', 'Beza
 function dueEntries() {
   return S.entries.filter(e => kind(e) === 'gebucht').sort((a, b) => a.date.localeCompare(b.date));
 }
+/* Zahlungsfrist gebuchter Positionen gelb hervorheben */
+const dueDate = e => kind(e) === 'gebucht' ? `<span class="duedate" title="Zahlungsfrist">${fmtDate(e.date)}</span>` : fmtDate(e.date);
 function dueTag(e) {
   const d = today();
   if (e.plan) return '<span class="tag plan">Geplant</span>';
@@ -348,7 +350,7 @@ function orderRow(e, showTrip, i, n) {
 function selRow(e, showTrip) {
   const t = tripById(e.tripId), on = F.sel.has(e.id);
   return `<li class="row selrow${on ? ' on' : ''}${stCls(e)}${mCls(e)}" data-act="sel-toggle" data-id="${e.id}"><span class="chk" aria-hidden="true">${on ? '✓' : ''}</span>
-    <div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${[fmtDate(e.date), metaHTML(e, t, showTrip)].filter(Boolean).join(' · ')}</div></div>
+    <div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Buchung')}</div><div class="row-sub">${[dueDate(e), metaHTML(e, t, showTrip)].filter(Boolean).join(' · ')}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">offen</span>'}</div></div></li>`;
 }
 function dueRow(e, showTrip = true) {
@@ -357,7 +359,7 @@ function dueRow(e, showTrip = true) {
   const fx = e.cur && e.cur !== 'CHF' && e.fx ? `${esc(e.cur)} ${nf2.format(e.fx)} · ` : '';
   return `<li class="row${stCls(e)}${mCls(e)}" data-act="edit-entry" data-id="${e.id}">
     <div class="row-main"><div class="row-title">${mIcon(e)}${esc(e.text || e.cat || 'Zahlung')}</div>
-    <div class="row-sub">${fmtDate(e.date)} ${dueTag(e)}${calTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
+    <div class="row-sub">${dueDate(e)} ${dueTag(e)}${calTag(e)}</div><div class="row-sub">${meta || '&nbsp;'}</div></div>
     <div class="row-side"><div class="amt ${e.type === 'eingang' ? 'in' : ''}">${e.chf ? (e.type === 'eingang' ? '+' : '') + chf(e.chf) : '<span class="muted">Preis offen</span>'}</div>
     <div class="row-sub">${fx}</div>
     ${kind(e) === 'geplant' ? '' : `<button class="btn small ${e.type === 'eingang' ? 'recv' : 'paybtn'}" data-act="pay" data-id="${e.id}">${e.type === 'eingang' ? 'erhalten' : 'bezahlen'}</button>`}</div></li>`;
