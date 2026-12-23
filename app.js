@@ -317,15 +317,38 @@ function placeNew(e) {
   e.ord = asc ? (top ? lo - 1 : hi + 1) : (top ? hi + 1 : lo - 1);
 }
 /* Sortierdatum: Zahlungsdatum oder (Einstellung) Ereignisdatum, falls erfasst */
-const sortDate = e => (S.settings.sortBy === 'evt' && e.evt) || e.date;
+/* Sortierung: Datumsarten (mit manueller Reihenfolge) oder Werte (Preis, Bezeichnung, Währung) */
+const SORTS = [['chf', 'Preis'], ['pay', 'Zahlungsfrist / Zahlungsdatum'], ['evt', 'Datum von (Ereignis)'], ['evtEnd', 'Datum bis (Ereignis)'], ['text', 'Bezeichnung'], ['cur', 'Währung']];
+const sortBy = () => SORTS.some(x => x[0] === S.settings.sortBy) ? S.settings.sortBy : 'pay';
+const valueSort = () => ['chf', 'text', 'cur'].includes(sortBy());
+const sortDate = e => { const k = sortBy(); return (k === 'evtEnd' && (e.evtEnd || e.evt)) || ((k === 'evt' || k === 'evtEnd') && e.evt) || e.date; };
+function setSortBy(v) {
+  S.settings.sortBy = v;
+  const n = S.entries.filter(e => typeof e.ord === 'number').length;
+  S.entries.forEach(e => delete e.ord); // manuelle Reihenfolge bezog sich auf die alte Sortierung
+  F.order = false; save();
+  return n;
+}
+function openSortMenu() {
+  const cur = sortBy();
+  sheet(`<h2>Sortieren nach</h2><ul class="list sortmenu">${SORTS.map(([v, l]) => `<li class="row${v === cur ? ' on' : ''}" data-act="sortby" data-v="${v}"><div class="row-main"><div class="row-title">${l}</div></div><span class="chkmark">${v === cur ? '✓' : ''}</span></li>`).join('')}</ul>
+    <p class="muted small">Preis: höchster zuerst · Bezeichnung und Währung: A–Z · 🔀 kehrt jede Sortierung um. Ein Wechsel setzt die manuelle Reihenfolge zurück.</p>
+    <div class="btns"><button type="button" class="btn sec block" data-act="close">Schliessen</button></div>`);
+}
 const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(sortDate(e)) / 864e5);
 function splitLists(es) {
+  if (valueSort()) { // Werte: alle Listen gleich gerichtet, bei Gleichstand nach Datum
+    const k = sortBy(), by = { chf: (a, b) => b.chf - a.chf, text: (a, b) => (a.text || '').localeCompare(b.text || '', 'de'), cur: (a, b) => (a.cur || 'CHF').localeCompare(b.cur || 'CHF') }[k];
+    const c = (a, b) => by(a, b) || a.date.localeCompare(b.date), srt = l => { l.sort(c); return S.settings.rev ? l.reverse() : l; };
+    return { idea: srt(es.filter(e => kind(e) === 'geplant')), plan: srt(es.filter(e => kind(e) === 'gebucht')), done: srt(es.filter(e => kind(e) === 'bezahlt')), all: srt(es.slice()) };
+  }
   const cmp = (a, b) => ordKey(a) - ordKey(b); // stabil: gleiche Daten bleiben in Erfassungsreihenfolge
   const rv = l => (S.settings.rev ? l.reverse() : l); // Umkehren der bestehenden Sortierung (auch bei gleichem Datum)
   return { idea: rv(es.filter(e => kind(e) === 'geplant').sort(cmp)), plan: rv(es.filter(e => kind(e) === 'gebucht').sort(cmp)), done: rv(es.filter(e => e.status !== 'geplant').sort((a, b) => cmp(b, a))), all: rv(es.slice().sort((a, b) => cmp(b, a))) };
 }
 function moveEntry(id, dir) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
+  if (valueSort()) return;
   const { idea, plan, done, all } = splitLists(filteredEntries());
   const L = S.settings.oneList ? all : { geplant: idea, gebucht: plan, bezahlt: done }[kind(e)], asc = (L === plan || L === idea) !== !!S.settings.rev, i = L.indexOf(e), j = i + dir;
   if (i < 0 || j < 0 || j >= L.length) return;
@@ -548,6 +571,7 @@ function entriesListHTML() {
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
   const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕️'}</button>`
     + `<button class="btn ${S.settings.rev ? '' : 'sec '}small ordbtn" data-act="rev" aria-pressed="${!!S.settings.rev}" aria-label="Sortierung umkehren" title="Sortierung umkehren">🔀</button>`
+    + `<button class="btn sec small ordbtn" data-act="sort-menu" aria-label="Sortieren nach: ${SORTS.find(x => x[0] === sortBy())[1]}" title="Sortieren nach">🔃</button>`
     + `<button class="btn ${F.sel ? '' : 'sec '}small ordbtn" data-act="sel-mode" aria-label="${F.sel ? 'Auswahl beenden' : 'Mehrere auswählen'}" title="Mehrere auswählen und gemeinsam bearbeiten">☑️</button>`
     + `<button class="btn sec small ordbtn" data-act="onelist" aria-label="${S.settings.oneList ? 'Getrennt anzeigen (Geplant / Gebucht / Bezahlt)' : 'Als eine Liste anzeigen'}" title="${S.settings.oneList ? 'Eine Liste – tippen für getrennt' : 'Getrennt – tippen für eine Liste'}">${S.settings.oneList ? '🔼' : '⏫'}</button>`;
   let h = '';
@@ -718,7 +742,7 @@ function viewSettings() {
       <label>Zahlungsmittel<textarea class="lines" data-list="methods">${esc(s.methods.join('\n'))}</textarea></label>
       <label>Währungen (Kürzel)<textarea class="lines" data-list="currencies">${esc(s.currencies.join('\n'))}</textarea></label></div>
     <h2>Darstellung</h2><div class="card"><label style="margin-top:0">Design<select data-theme>${opts([['auto', 'Automatisch (System)'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme)}</select></label>
-      <label>Buchungen sortieren nach<select data-sortby>${opts([['pay', 'Zahlungsdatum'], ['evt', 'Ereignisdatum (sonst Zahlungsdatum)']], s.sortBy === 'evt' ? 'evt' : 'pay')}</select></label>
+      <label>Buchungen sortieren nach<select data-sortby>${opts(SORTS, sortBy())}</select></label>
       <label>Neue Buchungen einfügen<select data-newpos>${opts([['date', 'Nach Datum einreihen'], ['top', 'Oben in der Liste'], ['bottom', 'Unten in der Liste']], s.newPos || 'date')}</select></label></div>
     <h2>Gefahrenzone</h2><div class="card"><button class="btn danger block" data-act="wipe">Alle Daten löschen</button></div>
     <p class="ver">Ferienbudget v${APP_VERSION} · ${S.trips.length} Reisen · ${S.entries.length} Buchungen</p>`;
@@ -1342,7 +1366,9 @@ const actions = {
   pay: el => openPay(el.dataset.id),
   dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
-  order: () => { F.order = !F.order; F.sel = null; render(); },
+  order: () => { if (valueSort() && !F.order) { toast('Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } F.order = !F.order; F.sel = null; render(); },
+  'sort-menu': () => openSortMenu(),
+  sortby: el => { const n = setSortBy(el.dataset.v); closeSheet(); render(); toast(`Sortiert nach ${SORTS.find(x => x[0] === el.dataset.v)[1]}${n ? ' · manuelle Reihenfolge zurückgesetzt' : ''}`); },
   'sel-mode': () => { F.sel = F.sel ? null : new Set(); F.selView = curView; F.order = false; render(); },
   'sel-toggle': el => { const id = el.dataset.id; F.sel.has(id) ? F.sel.delete(id) : F.sel.add(id); el.classList.toggle('on', F.sel.has(id)); $('.chk', el).textContent = F.sel.has(id) ? '✓' : ''; selBar(); },
   'sel-all': () => { const ids = F.vis; F.sel = F.sel.size >= ids.length ? new Set() : new Set(ids); render(); },
@@ -1407,10 +1433,8 @@ document.addEventListener('change', ev => {
   }
   if (t.hasAttribute?.('data-theme')) { S.settings.theme = t.value; save(); applyTheme(); }
   if (t.hasAttribute?.('data-sortby')) {
-    S.settings.sortBy = t.value;
-    const n = S.entries.filter(e => typeof e.ord === 'number').length;
-    S.entries.forEach(e => delete e.ord); // manuelle Reihenfolge bezog sich auf die alte Sortierung
-    save(); toast(n ? 'Gespeichert · manuelle Reihenfolge zurückgesetzt' : 'Gespeichert');
+    const n = setSortBy(t.value);
+    toast(n ? 'Gespeichert · manuelle Reihenfolge zurückgesetzt' : 'Gespeichert');
   }
   if (t.hasAttribute?.('data-newpos')) { S.settings.newPos = t.value; save(); toast('Gespeichert'); }
   if (t.hasAttribute?.('data-onelist')) { S.settings.oneList = t.value === '1'; save(); toast('Gespeichert'); }
