@@ -303,3 +303,12 @@ body.selecting { padding-bottom: calc(140px + var(--safe-b)); }
 .sortmenu { margin: 8px -16px; border-bottom: 1px solid var(--line); }
 .sortmenu .row.on .row-title { font-weight: 650; color: var(--accent); }
 .sortmenu .chkmark { color: var(--accent); font-weight: 700; width: 20px; text-align: right; }
+/* Kopf über der Liste: Summen oben, darunter Legende links und Knöpfe rechts (bricht bei Platzmangel um) */
+.lhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 4px 8px; min-width: 0; }
+.lhead .lsum { flex: 1 1 100%; }
+.lhead .keys { margin-top: 0; }
+.lhead .ordgrp { margin-left: auto; }
+.lhead .ordgrp { gap: 4px; }
+.lhead .ordbtn { min-width: 32px; padding: 4px 0; font-size: 16px; }
+.lhead .keys { gap: 4px; }
+.lhead .keys .key { font-size: 11.5px; padding: 1px 4px; }
