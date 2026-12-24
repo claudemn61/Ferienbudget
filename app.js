@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.2.2';
 
 /* =========================================================
    Hilfsfunktionen
@@ -292,7 +292,7 @@ function guessPlatform(e) {
 const evtText = e => e.evt ? fmtDate(e.evt) + (e.evtEnd && e.evtEnd !== e.evt ? ' – ' + fmtDate(e.evtEnd) + ` (${daysBetween(e.evt, e.evtEnd) + 1} T.)` : '') : '';
 const metaHTML = (e, t, showTrip) => [e.evt ? `<span class="evt">📅 ${evtText(e)}</span>` : '', showTrip && t ? esc(t.name) : '', segById(t, e.segId) ? `<span class="segn">${esc(segById(t, e.segId).name)}</span>` : '', esc(e.cat || ''), esc(e.method || ''), esc(e.party || ''), e.platform ? 'via ' + esc(e.platform) : ''].filter(Boolean).join(' · ');
 /* Eine Liste: bezahlt grün, gebucht rot, geplant weiss hinterlegt */
-const stCls = e => S.settings.oneList ? { bezahlt: ' st-paid', gebucht: ' st-open', geplant: ' st-idea' }[kind(e)] : '';
+const stCls = e => S.settings.oneList || groupBy() ? { bezahlt: ' st-paid', gebucht: ' st-open', geplant: ' st-idea' }[kind(e)] : '';
 function entryRow(e, showTrip = true) {
   const t = tripById(e.tripId);
   const meta = metaHTML(e, t, showTrip);
@@ -321,6 +321,17 @@ function placeNew(e) {
 const SORTS = [['chf', 'Preis'], ['pay', 'Zahlungsfrist / Zahlungsdatum'], ['evt', 'Datum von (Ereignis)'], ['evtEnd', 'Datum bis (Ereignis)'], ['text', 'Bezeichnung'], ['cur', 'Währung']];
 const sortBy = () => SORTS.some(x => x[0] === S.settings.sortBy) ? S.settings.sortBy : 'pay';
 const valueSort = () => ['chf', 'text', 'cur'].includes(sortBy());
+/* Gruppierung der Liste: '' (keine), 'platform' (Buchungsplattform), 'cat' (Kategorie) */
+const GROUPS = [['', 'Keine'], ['platform', 'Buchungsplattform'], ['cat', 'Kategorie']];
+const groupBy = () => GROUPS.some(x => x[0] && x[0] === S.settings.groupBy) ? S.settings.groupBy : '';
+const noManual = () => valueSort() || !!groupBy();
+function groupLists(all) {
+  const g = groupBy(), m = new Map();
+  all.forEach(e => { const k = (g === 'cat' ? e.cat : e.platform) || ''; if (!m.has(k)) m.set(k, []); m.get(k).push(e); });
+  const cats = S.settings.categories, rank = k => !k ? 1e9 : g === 'cat' ? (cats.indexOf(k) < 0 ? 1e8 : cats.indexOf(k)) : 0;
+  return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'de'))
+    .map(([k, l]) => ({ name: k || (g === 'cat' ? 'Ohne Kategorie' : 'Ohne Buchungsplattform'), list: l }));
+}
 const sortDate = e => { const k = sortBy(); return (k === 'evtEnd' && (e.evtEnd || e.evt)) || ((k === 'evt' || k === 'evtEnd') && e.evt) || e.date; };
 function setSortBy(v) {
   S.settings.sortBy = v;
@@ -338,9 +349,10 @@ function openSortMenu() {
     <div class="muted small sm-h">Weitere</div>
     <ul class="list sortmenu">
       <li class="row${rev ? ' on' : ''}" data-act="m-rev"><span class="sm-ico">🔀</span><div class="row-main"><div class="row-title">Umkehren</div><div class="row-sub">${rev ? 'Ein' : 'Aus'} · ${cur === 'chf' ? (rev ? 'tiefster Preis zuerst' : 'höchster Preis zuerst') : ['text', 'cur'].includes(cur) ? (rev ? 'Z–A' : 'A–Z') : 'Reihenfolge der Daten umdrehen'}</div></div><span class="sw${rev ? ' on' : ''}"></span></li>
-      ${opt('m-order', '↕️', 'Reihenfolge von Hand ändern', vs ? 'nur bei Sortierung nach Datum' : 'Einträge mit ▲ ▼ verschieben', vs ? ' aria-disabled="true" style="opacity:.45"' : '')}
+      <li class="row grprow"><span class="sm-ico">🗂️</span><div class="row-main"><div class="row-title">Gruppiert nach</div><div class="segc">${GROUPS.map(([v, l]) => `<button type="button" class="${v === groupBy() ? 'on' : ''}" data-act="m-group" data-v="${v}">${l}</button>`).join('')}</div></div></li>
+      ${opt('m-order', '↕️', 'Reihenfolge von Hand ändern', vs ? 'nur bei Sortierung nach Datum' : groupBy() ? 'nicht bei Gruppierung' : 'Einträge mit ▲ ▼ verschieben', vs || groupBy() ? ' aria-disabled="true" style="opacity:.45"' : '')}
       ${opt('m-sel', '☑️', 'Mehrere auswählen', 'gemeinsam bearbeiten oder löschen')}
-      ${opt('m-one', one ? '⏫' : '🔼', one ? 'Getrennt anzeigen' : 'Als eine Liste anzeigen', one ? 'Geplant, Gebucht, Bezahlt einzeln' : 'alle Einträge farbig in einer Liste')}
+      ${opt('m-one', one ? '⏫' : '🔼', one ? 'Getrennt anzeigen' : 'Als eine Liste anzeigen', groupBy() ? 'nicht bei Gruppierung' : one ? 'Geplant, Gebucht, Bezahlt einzeln' : 'alle Einträge farbig in einer Liste', groupBy() ? ' aria-disabled="true" style="opacity:.45"' : '')}
     </ul>
     <div class="btns"><button type="button" class="btn sec block" data-act="close">Schliessen</button></div>`);
 }
@@ -357,7 +369,7 @@ function splitLists(es) {
 }
 function moveEntry(id, dir) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
-  if (valueSort()) return;
+  if (noManual()) return;
   const { idea, plan, done, all } = splitLists(filteredEntries());
   const L = S.settings.oneList ? all : { geplant: idea, gebucht: plan, bezahlt: done }[kind(e)], asc = (L === plan || L === idea) !== !!S.settings.rev, i = L.indexOf(e), j = i + dir;
   if (i < 0 || j < 0 || j >= L.length) return;
@@ -583,6 +595,12 @@ function entriesListHTML() {
     : F.sel ? `<button class="btn small sortbtn" data-act="sel-mode">✕ Auswahl beenden</button>`
     : `<button class="btn sec small sortbtn" data-act="sort-menu" aria-label="Sortieren: ${SORTS.find(x => x[0] === sortBy())[1]}${S.settings.rev ? ', umgekehrt' : ''}">⇅ Sortieren${S.settings.rev ? ' ↺' : ''}</button>`;
   let h = '';
+  const keys = '<span class="keys small"><span class="key st-idea">geplant</span><span class="key st-open">gebucht</span><span class="key st-paid">bezahlt</span></span>';
+  if (groupBy()) { // gruppiert: je Plattform bzw. Kategorie ein Abschnitt, farbig wie in der einen Liste
+    const row = e => F.sel ? selRow(e, showTrip) : kind(e) !== 'bezahlt' ? dueRow(e, showTrip) : entryRow(e, showTrip);
+    return `<h2>Buchungen (${all.length}) · nach ${GROUPS.find(x => x[0] === groupBy())[1]}</h2><div class="lhead"><span class="muted small lsum">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))}</span>${keys}<span class="ordgrp">${orderBtn}</span></div>`
+      + groupLists(all).map(g => `<h3 class="grph">${esc(g.name)} <span class="muted">(${g.list.length})</span><span class="grpsum">${chf(sum(g.list) - inc(g.list))}</span></h3><div class="card tight"><ul class="list">${g.list.map(row).join('')}</ul></div>`).join('');
+  }
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
     return `<h2>Buchungen (${all.length})</h2><div class="lhead"><span class="muted small lsum">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))}</span><span class="keys small"><span class="key st-idea">geplant</span><span class="key st-open">gebucht</span><span class="key st-paid">bezahlt</span></span><span class="ordgrp">${orderBtn}</span></div>
@@ -1374,12 +1392,13 @@ const actions = {
   pay: el => openPay(el.dataset.id),
   dup: el => { const e = S.entries.find(x => x.id === el.dataset.id); if (!e) return; closeSheet(); openEntry(null, { ...e, id: undefined, status: 'geplant' }); },
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
-  order: () => { if (valueSort() && !F.order) { toast('Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } F.order = !F.order; F.sel = null; render(); },
+  order: () => { if (noManual() && !F.order) { toast(groupBy() ? 'Manuelle Reihenfolge nicht bei Gruppierung' : 'Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } F.order = !F.order; F.sel = null; render(); },
   'sort-menu': () => openSortMenu(),
   'm-rev': () => { actions.rev(); openSortMenu(); },
-  'm-order': () => { if (valueSort()) { toast('Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } closeSheet(); F.order = false; actions.order(); },
+  'm-group': el => { S.settings.groupBy = el.dataset.v; F.order = false; save(); render(); openSortMenu(); },
+  'm-order': () => { if (groupBy()) { toast('Manuelle Reihenfolge nicht bei Gruppierung'); return; } if (valueSort()) { toast('Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } closeSheet(); F.order = false; actions.order(); },
   'm-sel': () => { closeSheet(); F.sel = null; actions['sel-mode'](); },
-  'm-one': () => { closeSheet(); actions.onelist(); },
+  'm-one': () => { if (groupBy()) { toast('Zuerst Gruppierung auf «Keine» stellen'); return; } closeSheet(); actions.onelist(); },
   sortby: el => { const n = setSortBy(el.dataset.v); closeSheet(); render(); toast(`Sortiert nach ${SORTS.find(x => x[0] === el.dataset.v)[1]}${n ? ' · manuelle Reihenfolge zurückgesetzt' : ''}`); },
   'sel-mode': () => { F.sel = F.sel ? null : new Set(); F.selView = curView; F.order = false; render(); },
   'sel-toggle': el => { const id = el.dataset.id; F.sel.has(id) ? F.sel.delete(id) : F.sel.add(id); el.classList.toggle('on', F.sel.has(id)); $('.chk', el).textContent = F.sel.has(id) ? '✓' : ''; selBar(); },
