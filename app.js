@@ -322,15 +322,16 @@ const SORTS = [['chf', 'Preis'], ['pay', 'Zahlungsfrist / Zahlungsdatum'], ['evt
 const sortBy = () => SORTS.some(x => x[0] === S.settings.sortBy) ? S.settings.sortBy : 'pay';
 const valueSort = () => ['chf', 'text', 'cur'].includes(sortBy());
 /* Gruppierung der Liste: '' (keine), 'platform' (Buchungsplattform), 'cat' (Kategorie) */
-const GROUPS = [['', 'Keine'], ['platform', 'Buchungsplattform'], ['cat', 'Kategorie']];
+const GROUPS = [['', 'Keine', 'Keine'], ['platform', 'Buchungsplattform', 'Plattform'], ['cat', 'Kategorie', 'Kategorie'], ['method', 'Zahlungsmittel', 'Zahlungsmittel']];
+const GROUP_NONE = { platform: 'Ohne Buchungsplattform', cat: 'Ohne Kategorie', method: 'Ohne Zahlungsmittel' };
 const groupBy = () => GROUPS.some(x => x[0] && x[0] === S.settings.groupBy) ? S.settings.groupBy : '';
 const noManual = () => valueSort() || !!groupBy();
 function groupLists(all) {
   const g = groupBy(), m = new Map();
-  all.forEach(e => { const k = (g === 'cat' ? e.cat : e.platform) || ''; if (!m.has(k)) m.set(k, []); m.get(k).push(e); });
-  const cats = S.settings.categories, rank = k => !k ? 1e9 : g === 'cat' ? (cats.indexOf(k) < 0 ? 1e8 : cats.indexOf(k)) : 0;
+  all.forEach(e => { const k = e[g] || ''; if (!m.has(k)) m.set(k, []); m.get(k).push(e); });
+  const ref = { cat: S.settings.categories, method: S.settings.methods }[g], rank = k => !k ? 1e9 : ref ? (ref.indexOf(k) < 0 ? 1e8 : ref.indexOf(k)) : 0;
   return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'de'))
-    .map(([k, l]) => ({ name: k || (g === 'cat' ? 'Ohne Kategorie' : 'Ohne Buchungsplattform'), list: l }));
+    .map(([k, l]) => ({ name: k || GROUP_NONE[g], list: l }));
 }
 const sortDate = e => { const k = sortBy(); return (k === 'evtEnd' && (e.evtEnd || e.evt)) || ((k === 'evt' || k === 'evtEnd') && e.evt) || e.date; };
 function setSortBy(v) {
@@ -349,7 +350,7 @@ function openSortMenu() {
     <div class="muted small sm-h">Weitere</div>
     <ul class="list sortmenu">
       <li class="row${rev ? ' on' : ''}" data-act="m-rev"><span class="sm-ico">🔀</span><div class="row-main"><div class="row-title">Umkehren</div><div class="row-sub">${rev ? 'Ein' : 'Aus'} · ${cur === 'chf' ? (rev ? 'tiefster Preis zuerst' : 'höchster Preis zuerst') : ['text', 'cur'].includes(cur) ? (rev ? 'Z–A' : 'A–Z') : 'Reihenfolge der Daten umdrehen'}</div></div><span class="sw${rev ? ' on' : ''}"></span></li>
-      <li class="row grprow"><span class="sm-ico">🗂️</span><div class="row-main"><div class="row-title">Gruppiert nach</div><div class="segc">${GROUPS.map(([v, l]) => `<button type="button" class="${v === groupBy() ? 'on' : ''}" data-act="m-group" data-v="${v}">${l}</button>`).join('')}</div></div></li>
+      <li class="row grprow"><span class="sm-ico">🗂️</span><div class="row-main"><div class="row-title">Gruppiert nach</div><div class="segc">${GROUPS.map(([v, , l]) => `<button type="button" class="${v === groupBy() ? 'on' : ''}" data-act="m-group" data-v="${v}">${l}</button>`).join('')}</div></div></li>
       ${opt('m-order', '↕️', 'Reihenfolge von Hand ändern', vs ? 'nur bei Sortierung nach Datum' : groupBy() ? 'nicht bei Gruppierung' : 'Einträge mit ▲ ▼ verschieben', vs || groupBy() ? ' aria-disabled="true" style="opacity:.45"' : '')}
       ${opt('m-sel', '☑️', 'Mehrere auswählen', 'gemeinsam bearbeiten oder löschen')}
       ${opt('m-one', one ? '⏫' : '🔼', one ? 'Getrennt anzeigen' : 'Als eine Liste anzeigen', groupBy() ? 'nicht bei Gruppierung' : one ? 'Geplant, Gebucht, Bezahlt einzeln' : 'alle Einträge farbig in einer Liste', groupBy() ? ' aria-disabled="true" style="opacity:.45"' : '')}
