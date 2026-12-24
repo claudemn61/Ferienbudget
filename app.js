@@ -330,9 +330,18 @@ function setSortBy(v) {
   return n;
 }
 function openSortMenu() {
-  const cur = sortBy();
-  sheet(`<h2>Sortieren nach</h2><ul class="list sortmenu">${SORTS.map(([v, l]) => `<li class="row${v === cur ? ' on' : ''}" data-act="sortby" data-v="${v}"><div class="row-main"><div class="row-title">${l}</div></div><span class="chkmark">${v === cur ? '✓' : ''}</span></li>`).join('')}</ul>
-    <p class="muted small">Preis: höchster zuerst · Bezeichnung und Währung: A–Z · 🔀 kehrt jede Sortierung um. Ein Wechsel setzt die manuelle Reihenfolge zurück.</p>
+  const cur = sortBy(), one = S.settings.oneList, rev = !!S.settings.rev, vs = valueSort();
+  const opt = (act, ico, title, sub, extra = '') => `<li class="row" data-act="${act}"${extra}><span class="sm-ico">${ico}</span><div class="row-main"><div class="row-title">${title}</div><div class="row-sub">${sub}</div></div></li>`;
+  sheet(`<h2>Sortieren</h2>
+    <div class="muted small sm-h">Sortieren nach</div>
+    <ul class="list sortmenu">${SORTS.map(([v, l]) => `<li class="row${v === cur ? ' on' : ''}" data-act="sortby" data-v="${v}"><div class="row-main"><div class="row-title">${l}</div></div><span class="chkmark">${v === cur ? '✓' : ''}</span></li>`).join('')}</ul>
+    <div class="muted small sm-h">Weitere</div>
+    <ul class="list sortmenu">
+      <li class="row${rev ? ' on' : ''}" data-act="m-rev"><span class="sm-ico">🔀</span><div class="row-main"><div class="row-title">Umkehren</div><div class="row-sub">${rev ? 'Ein' : 'Aus'} · ${cur === 'chf' ? (rev ? 'tiefster Preis zuerst' : 'höchster Preis zuerst') : ['text', 'cur'].includes(cur) ? (rev ? 'Z–A' : 'A–Z') : 'Reihenfolge der Daten umdrehen'}</div></div><span class="sw${rev ? ' on' : ''}"></span></li>
+      ${opt('m-order', '↕️', 'Reihenfolge von Hand ändern', vs ? 'nur bei Sortierung nach Datum' : 'Einträge mit ▲ ▼ verschieben', vs ? ' aria-disabled="true" style="opacity:.45"' : '')}
+      ${opt('m-sel', '☑️', 'Mehrere auswählen', 'gemeinsam bearbeiten oder löschen')}
+      ${opt('m-one', one ? '⏫' : '🔼', one ? 'Getrennt anzeigen' : 'Als eine Liste anzeigen', one ? 'Geplant, Gebucht, Bezahlt einzeln' : 'alle Einträge farbig in einer Liste')}
+    </ul>
     <div class="btns"><button type="button" class="btn sec block" data-act="close">Schliessen</button></div>`);
 }
 const ordKey = e => (typeof e.ord === 'number' ? e.ord : parseISO(sortDate(e)) / 864e5);
@@ -569,11 +578,10 @@ function entriesListHTML() {
   const { idea, plan, done, all } = splitLists(es);
   const sum = l => l.filter(e => e.type === 'ausgabe').reduce((a, e) => a + e.chf, 0);
   const inc = l => l.filter(e => e.type === 'eingang').reduce((a, e) => a + e.chf, 0);
-  const orderBtn = `<button class="btn ${F.order ? '' : 'sec '}small ordbtn" data-act="order" aria-label="${F.order ? 'Reihenfolge fertig' : 'Reihenfolge ändern'}" title="${F.order ? 'Fertig' : 'Reihenfolge ändern'}">${F.order ? '✓' : '↕️'}</button>`
-    + `<button class="btn ${S.settings.rev ? '' : 'sec '}small ordbtn" data-act="rev" aria-pressed="${!!S.settings.rev}" aria-label="Sortierung umkehren" title="Sortierung umkehren">🔀</button>`
-    + `<button class="btn sec small ordbtn" data-act="sort-menu" aria-label="Sortieren nach: ${SORTS.find(x => x[0] === sortBy())[1]}" title="Sortieren nach">🔃</button>`
-    + `<button class="btn ${F.sel ? '' : 'sec '}small ordbtn" data-act="sel-mode" aria-label="${F.sel ? 'Auswahl beenden' : 'Mehrere auswählen'}" title="Mehrere auswählen und gemeinsam bearbeiten">☑️</button>`
-    + `<button class="btn sec small ordbtn" data-act="onelist" aria-label="${S.settings.oneList ? 'Getrennt anzeigen (Geplant / Gebucht / Bezahlt)' : 'Als eine Liste anzeigen'}" title="${S.settings.oneList ? 'Eine Liste – tippen für getrennt' : 'Getrennt – tippen für eine Liste'}">${S.settings.oneList ? '🔼' : '⏫'}</button>`;
+  // ein einziger Knopf: öffnet das Sortier-Menü; im Modus «Reihenfolge» bzw. «Auswahl» beendet er diesen
+  const orderBtn = F.order ? `<button class="btn small sortbtn" data-act="order">✓ Fertig</button>`
+    : F.sel ? `<button class="btn small sortbtn" data-act="sel-mode">✕ Auswahl beenden</button>`
+    : `<button class="btn sec small sortbtn" data-act="sort-menu" aria-label="Sortieren: ${SORTS.find(x => x[0] === sortBy())[1]}${S.settings.rev ? ', umgekehrt' : ''}">⇅ Sortieren${S.settings.rev ? ' ↺' : ''}</button>`;
   let h = '';
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
@@ -1368,6 +1376,10 @@ const actions = {
   mv: el => moveEntry(el.dataset.id, +el.dataset.dir),
   order: () => { if (valueSort() && !F.order) { toast('Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } F.order = !F.order; F.sel = null; render(); },
   'sort-menu': () => openSortMenu(),
+  'm-rev': () => { actions.rev(); openSortMenu(); },
+  'm-order': () => { if (valueSort()) { toast('Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } closeSheet(); F.order = false; actions.order(); },
+  'm-sel': () => { closeSheet(); F.sel = null; actions['sel-mode'](); },
+  'm-one': () => { closeSheet(); actions.onelist(); },
   sortby: el => { const n = setSortBy(el.dataset.v); closeSheet(); render(); toast(`Sortiert nach ${SORTS.find(x => x[0] === el.dataset.v)[1]}${n ? ' · manuelle Reihenfolge zurückgesetzt' : ''}`); },
   'sel-mode': () => { F.sel = F.sel ? null : new Set(); F.selView = curView; F.order = false; render(); },
   'sel-toggle': el => { const id = el.dataset.id; F.sel.has(id) ? F.sel.delete(id) : F.sel.add(id); el.classList.toggle('on', F.sel.has(id)); $('.chk', el).textContent = F.sel.has(id) ? '✓' : ''; selBar(); },
