@@ -599,8 +599,10 @@ function entriesListHTML() {
   const keys = '<span class="keys small"><span class="key st-idea">geplant</span><span class="key st-open">gebucht</span><span class="key st-paid">bezahlt</span></span>';
   if (groupBy()) { // gruppiert: je Plattform bzw. Kategorie ein Abschnitt, farbig wie in der einen Liste
     const row = e => F.sel ? selRow(e, showTrip) : kind(e) !== 'bezahlt' ? dueRow(e, showTrip) : entryRow(e, showTrip);
-    return `<h2>Buchungen (${all.length}) · nach ${GROUPS.find(x => x[0] === groupBy())[1]}</h2><div class="lhead"><span class="muted small lsum">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))}</span>${keys}<span class="ordgrp">${orderBtn}</span></div>`
-      + groupLists(all).map(g => `<h3 class="grph">${esc(g.name)} <span class="muted">(${g.list.length})</span><span class="grpsum">${chf(sum(g.list) - inc(g.list))}</span></h3><div class="card tight"><ul class="list">${g.list.map(row).join('')}</ul></div>`).join('');
+    const gs = groupLists(all), allShut = gs.every(g => S.settings.grpClosed?.[groupBy() + ':' + g.name]);
+    return `<h2 class="grph2">Buchungen (${all.length}) · nach ${GROUPS.find(x => x[0] === groupBy())[1]}<button type="button" class="linkbtn" data-act="grp-all" data-open="${allShut ? 1 : 0}">${allShut ? 'alle aufklappen' : 'alle zuklappen'}</button></h2><div class="lhead"><span class="muted small lsum">Ausgaben ${chf(sum(all))} · Eingänge ${chf(inc(all))}</span>${keys}<span class="ordgrp">${orderBtn}</span></div>`
+      + groupLists(all).map(g => { const key = groupBy() + ':' + g.name, shut = !!S.settings.grpClosed?.[key];
+        return `<h3 class="grph${shut ? ' shut' : ''}" data-act="grp-toggle" data-k="${esc(key)}" role="button" aria-expanded="${!shut}"><span class="chev"></span>${esc(g.name)} <span class="muted">(${g.list.length})</span><span class="grpsum">${chf(sum(g.list) - inc(g.list))}</span></h3>${shut ? '' : `<div class="card tight"><ul class="list">${g.list.map(row).join('')}</ul></div>`}`; }).join('');
   }
   if (S.settings.oneList) {
     const n = Math.min(all.length, F.limit);
@@ -1396,6 +1398,9 @@ const actions = {
   order: () => { if (noManual() && !F.order) { toast(groupBy() ? 'Manuelle Reihenfolge nicht bei Gruppierung' : 'Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } F.order = !F.order; F.sel = null; render(); },
   'sort-menu': () => openSortMenu(),
   'm-rev': () => { actions.rev(); openSortMenu(); },
+  'grp-toggle': el => { const c = S.settings.grpClosed ||= {}, k = el.dataset.k; if (c[k]) delete c[k]; else c[k] = true; save(); render(); },
+  'grp-all': el => { const c = S.settings.grpClosed ||= {}, open = el.dataset.open === '1';
+    groupLists(splitLists(filteredEntries()).all).forEach(g => { const k = groupBy() + ':' + g.name; if (open) delete c[k]; else c[k] = true; }); save(); render(); },
   'm-group': el => { S.settings.groupBy = el.dataset.v; F.order = false; save(); render(); openSortMenu(); },
   'm-order': () => { if (groupBy()) { toast('Manuelle Reihenfolge nicht bei Gruppierung'); return; } if (valueSort()) { toast('Manuelle Reihenfolge nur bei Sortierung nach Datum'); return; } closeSheet(); F.order = false; actions.order(); },
   'm-sel': () => { closeSheet(); F.sel = null; actions['sel-mode'](); },
